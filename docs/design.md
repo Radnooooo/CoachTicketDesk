@@ -53,3 +53,13 @@ Both run-aware methods sold two additional tickets and used twelve more seat seg
 Boardings count each traveller once per coach. A connecting passenger boards twice. Revenue is the sum of the confirmed fare on each leg multiplied by party size, assigned to each service's start date. Utilization divides occupied seat segments by all offered seat segments, without weighting distance. Waitlist counts include only requests whose boarding time is still ahead. Queue position counts earlier active requests with overlapping segments on that coach. It is not a guarantee because the entire group must fit.
 
 The capacity preview runs the normal schedule command against a private copy with a no-op save callback. The button to review the change opens a separate confirmation. The real command revalidates the service and processes the queue in a single save. The daily CSV contains service-level aggregates only.
+
+## Disruptions and history
+
+Cancelling a service is irreversible and blocked once the service or any affected confirmed journey has started. It closes all waiting requests for that service, marks affected confirmed tickets as disrupted, releases their seats on all legs and runs the normal promotion pass on remaining coaches. Cancelled services remain in historical views and are excluded from offered capacity. A disrupted ticket remains eligible for an involuntary refund after the original departure.
+
+Replacement search starts on the later of the original travel date and today, covers two calendar days and ranks viable journeys by distance from the original boarding time, arrival, then fare. All passengers travel between the same endpoints. The total fare difference is informational. Confirmation rechecks each leg, prefers seats together, marks the old order as rebooked and creates a linked confirmed order in one commit. No money is transferred.
+
+Schema 2 adds the cancellation flag, order states and the replacement reference. Schema 1 files and the bundled sample are read with safe defaults. New writes use schema 2. Older application versions do not support schema 2. Back up the data folder before switching versions.
+
+The PDF writer uses the native Qt paint engine and a temporary save file. It checks the order status and boarding time at export. Exported files are static and cannot be revoked after a cancellation. The local booking record is authoritative.

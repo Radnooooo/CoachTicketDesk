@@ -43,3 +43,11 @@ The core suite passed 42 checks. With seats 1 and 4 occupied, an adjacent pair w
 For a two-seat service with a different occupied seat on each of two segments, the report correctly showed peak occupancy of 1, through availability of 0 and £9 in fares. After withdrawal, refund and automatic promotion, the confirmed fare was £13, three seat segments were occupied and no active groups remained. Empty dates produced 0% utilization. The sample report produced nine rows with no passenger names. The GUI also exercises navigation from a segment chart into the filtered service list.
 
 Previewing five seats on X42 predicted one promotion and zero through seats. The stored capacity remained four and Sam was still waiting. Confirming a separate increase on C101 changed its real capacity from 32 to 35. The core suite passed 48 checks.
+
+## v4 regression checks
+
+The core suite passed 67 explicit checks including a blocked cancellation during a connection, repeated cancellation, an unavailable replacement, preserving endpoints, failed-save rollback and a later involuntary refund. The widget suite selected X20, confirmed the impact, replaced the five-person booking and verified the new reference. The PDF test verified direct and connecting exports and rejected an already refunded ticket. The long station name and Chinese passenger example was rendered with Poppler and inspected for clipping. An injected clock moved from 07:59 to 08:00. Checkout closed while retaining the unsaved passenger name. A service table left open updated its departure message.
+
+The independent inventory test uses a seeded generator and a separate two-dimensional grid. After each of 1,200 actions it checks 21 possible intervals, group suggestions, occupancy, waiting eligibility and the report. There were 447 initial sales, 339 queued groups, 339 refunds and 75 withdrawals. Refunds triggered 122 automatic promotions. All checks passed.
+
+A normal CTest run contains five test programs or modes. The desktop workflow uses Apple Clang and MSVC with warnings treated as errors. The GUI test uses Qt's offscreen platform with the real widgets. The deployment step extracts the ZIP and launches its window in smoke mode on the hosted runner. A hosted runner has build tools installed. End-user machines with no compiler or supporting runtimes were not independently tested.

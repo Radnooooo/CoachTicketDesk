@@ -1,10 +1,19 @@
 # CoachTicketDesk
 
-[Version history](docs/versions.md) · [Design and comparison](docs/design.md) · [Test record](docs/tests.md)
+[中文快速上手](docs/quickstart.zh-CN.md) · [55-second demo](docs/demo.mp4) · [Version history](docs/versions.md) · [Design and comparison](docs/design.md) · [Test record](docs/tests.md)
 
 Plan a coach journey, reserve the same seat across consecutive stops and manage departures from one desktop. The application uses C++17, Qt 6 Widgets and local files. The timetable, names and sterling prices are fictional. There is no network booking or payment.
 
 ![Passenger view of direct and connecting journeys](docs/images/journeys.png)
+
+## Releases
+
+| Version | Functional addition | Interface addition |
+| --- | --- | --- |
+| [v1](https://github.com/Radnooooo/CoachTicketDesk/tree/v1.0.0) | Segment sales, through bookings, refunds and automatic standby | Trip comparison, seat map and station management |
+| [v2](https://github.com/Radnooooo/CoachTicketDesk/tree/v2.0.0) | Group and seat preferences | Adjacent dates, direct filtering and a compact layout |
+| [v3](https://github.com/Radnooooo/CoachTicketDesk/tree/v3.0.0) | Daily reporting and simulated capacity changes | Segment charts, waitlist pressure and CSV export |
+| [v4](https://github.com/Radnooooo/CoachTicketDesk/tree/v4.0.0) | Cancellation, replacement journeys and PDF tickets | Impact preview, affected-order filter and fare comparison |
 
 ## Build and run
 
@@ -64,3 +73,13 @@ See the [design notes](docs/design.md) and [test record](docs/tests.md). This is
 In **Overview**, choose a date and select C101 to compare through availability with the peak load on each segment. For X42, try five seats in the preview. Check the number of promotions before saving a capacity change. **Export CSV** writes anonymous daily totals and per-service segment counts.
 
 ![Operational dashboard showing per-segment occupancy and capacity preview](docs/images/segments.png)
+
+## Recover a disrupted journey
+
+Select the row for X20 in **Services** and choose **Cancel service**. Review the consequences before confirming. The affected five-person booking appears in **All bookings**. Choose a replacement or refund. The original reference stays linked to the new order. Export its PDF before boarding. Demo dates are fixed at the first startup. Add a future service after the sample week ends.
+
+![Affected bookings after cancellation](docs/images/disrupted.png)
+
+## Reproduce the demo
+
+On macOS, configure a Release build with tests enabled and run `scripts/record-demo.sh` with FFmpeg available. It runs a scripted Qt session on a fixed in-memory timetable and records only the app's widgets, with captions and a pointer overlay. It never reads the user’s station data.
