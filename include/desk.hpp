@@ -42,6 +42,7 @@ struct Leg {
 using Trip = std::vector<Leg>;
 enum class Status { Confirmed, Waiting, Refunded, Withdrawn };
 enum class Strategy { FirstFit, BestFit, LowFragmentation };
+enum class Preference { Together, Window, Aisle, Any };
 enum class Sort { Earliest, Cheapest, FewestChanges };
 struct Order {
     int id = 0;
@@ -71,6 +72,7 @@ struct Query {
     Minute earliest = 0, until = 0; // exclusive upper bound for boarding
     int party = 1;
     Sort sort = Sort::Earliest;
+    bool directOnly = false;
 };
 struct Results {
     std::vector<Trip> journeys;
@@ -81,6 +83,7 @@ void require(bool ok, const std::string& message);
 void checkTrip(const State&, const Trip&, Minute now, int party);
 bool overlaps(const Leg&, const Leg&);
 std::vector<int> available(const State&, const Leg&, Strategy = Strategy::FirstFit);
+std::vector<int> recommendSeats(const State&, const Leg&, int party, Strategy, Preference);
 Results search(const State&, const Query&, Minute now);
 int booked(const State&, int shiftId, int segment);
 std::string statusText(const Shift&, Minute now);

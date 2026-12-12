@@ -78,6 +78,24 @@ void planning() {
        available(shop.data(),tail,Strategy::BestFit).front()==2 &&
        available(shop.data(),tail,Strategy::LowFragmentation).front()==2, "preserve a long free seat run");
 }
+void groups() {
+    auto s=fixture();
+    s.shifts[0].capacity=9;
+    Desk shop(s,[](const State&){});
+    const Leg ac{1,0,2,{}};
+    shop.buy({{1,0,2,{1,4}}},2,"Occupant",now);
+    auto seats = [&](int n,Preference p) {
+        return recommendSeats(shop.data(),ac,n,Strategy::FirstFit,p);
+    };
+    ok(seats(2,Preference::Together)==std::vector<int>({5,6}),"prefer a pair over opposite sides of aisle");
+    ok(seats(2,Preference::Window)==std::vector<int>({5,8}),"prefer windows");
+    ok(seats(2,Preference::Aisle)==std::vector<int>({2,3}),"prefer aisles");
+    ok(seats(4,Preference::Together)==std::vector<int>({5,6,7,8}),"share one complete row");
+    ok(seats(7,Preference::Together).size()==7,"partial last row is safe");
+    ok(seats(8,Preference::Together).empty(),"no partial group suggestion");
+    Query q{"A","C",now,now+60,1,Sort::Cheapest,true};
+    ok(search(shop.data(),q,now).journeys.size()==1,"direct filter excludes cheaper connections");
+}
 void administration() {
     bool fail = false;
     Desk shop(fixture(),[&](const State&){ if(fail) throw Error("disk full"); });
@@ -100,7 +118,7 @@ void administration() {
 } // namespace
 int main() {
     try {
-        sales(); planning(); administration();
+        sales(); planning(); groups(); administration();
         std::cout << checks << " checks passed\n";
     } catch (const std::exception& e) { std::cerr << "FAIL  " << e.what() << '\n'; return 1; }
 }

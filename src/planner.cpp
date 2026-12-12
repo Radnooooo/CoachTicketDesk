@@ -83,7 +83,7 @@ Results search(const State& s, const Query& q, Minute now) {
             }
         }
     }
-    for (const auto& a : first) {
+    if (!q.directOnly) for (const auto& a : first) {
         const auto& station = s.stops(a.shift)[a.to].station;
         for (const auto& b : finalLegs[station]) {
             const Minute gap = s.depart(b) - s.arrive(a);
