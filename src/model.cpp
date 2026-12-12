@@ -122,11 +122,12 @@ void State::validate() const {
     }
     lastId = 0;
     std::set<std::tuple<int,int,int>> occupied;
-    std::set<std::tuple<int,int,int,std::string>> queued;
+    std::set<std::tuple<int,int,int,std::string,std::string>> queued;
     std::set<int> replacements;
     for (const auto& o : orders) {
         require(o.id > lastId && o.id <= 100000000, "Invalid or duplicate order ID.");
         lastId = o.id;
+        require(o.owner.empty() || validLabel(o.owner), "Invalid owner.");
         require(validLabel(o.name), "Enter a passenger name of up to 96 UTF-8 bytes.");
         require(o.created > 0, "Invalid order time.");
         const bool historical = o.status!=Status::Confirmed && o.status!=Status::Waiting;
@@ -137,7 +138,7 @@ void State::validate() const {
                     "A disrupted booking must reference a cancelled service.");
         if (o.status==Status::Rebooked) {
             const auto& next = order(o.replacement);
-            require(next.id>o.id && next.party==o.party && next.name==o.name && !next.trip.empty() &&
+            require(next.id>o.id && next.party==o.party && next.name==o.name && next.owner==o.owner && !next.trip.empty() &&
                     next.status!=Status::Waiting && next.status!=Status::Closed && next.status!=Status::Withdrawn &&
                     replacements.insert(next.id).second, "Invalid replacement order.");
             validateTrip(*this,next.trip,next.created,next.party,true);
@@ -156,7 +157,7 @@ void State::validate() const {
                 }
             }
             if (o.status == Status::Waiting)
-                require(queued.emplace(l.shift,l.from,l.to,folded(o.name)).second,
+                require(queued.emplace(l.shift,l.from,l.to,folded(o.name),o.owner).second,
                         "This passenger is already waiting for this journey.");
         }
     }

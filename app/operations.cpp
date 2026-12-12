@@ -134,7 +134,7 @@ void Window::shifts() {
     date->setCalendarPopup(true); date->setDisplayFormat("dd MMM yyyy");
     date->setObjectName("serviceDate");
     auto* all = new QCheckBox("All dates");
-    all->setObjectName("allDates");
+    all->setObjectName("allDates");all->setChecked(allShiftDays_);
     auto* filter = new QLineEdit(shiftFilter_);
     filter->setPlaceholderText("Service number or terminal");
     filter->setObjectName("serviceFilter");
@@ -162,7 +162,7 @@ void Window::shifts() {
     auto update = [=]{
         shiftDay_ = date->date();
         shiftFilter_ = filter->text().trimmed();
-        date->setDisabled(all->isChecked());
+        allShiftDays_=all->isChecked();date->setDisabled(allShiftDays_);
         t->clearSelection();
         t->setRowCount(0);
         auto sorted = data().shifts;

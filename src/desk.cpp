@@ -28,7 +28,18 @@ std::vector<int> promote(State& next, Minute now) {
 }
 } // namespace
 
-Desk::Desk(State state, Save save) : state_(std::move(state)), save_(std::move(save)) {
+bool Desk::visible(const Order& o) const {
+    return session_.staff() || (!o.owner.empty() && o.owner == session_.user);
+}
+const Order& Desk::view(int id) const {
+    const auto& o = state_.order(id);
+    require(visible(o), "This booking is not available to your account.");
+    return o;
+}
+Desk::Desk(State state, Save save, Session session)
+    : session_(std::move(session)), state_(std::move(state)), save_(std::move(save)) {
+    require(!session_.user.empty() && (session_.role==Role::Manager || session_.role==Role::Clerk ||
+            session_.role==Role::Passenger), "Sign in to continue.");
     state_.validate();
 }
 void Desk::commit(State next) {
@@ -38,6 +49,7 @@ void Desk::commit(State next) {
     state_ = std::move(next);
 }
 void Desk::station(std::string name, const std::string& previous) {
+    require(session_.manager(), "Manager access required.");
     State next = state_;
     if (previous.empty()) next.stations.push_back(name);
     else {
@@ -50,6 +62,7 @@ void Desk::station(std::string name, const std::string& previous) {
     commit(std::move(next));
 }
 void Desk::route(Route value, const std::string& previous) {
+    require(session_.manager(), "Manager access required.");
     State next = state_;
     if (previous.empty()) next.routes.push_back(std::move(value));
     else {
@@ -61,6 +74,7 @@ void Desk::route(Route value, const std::string& previous) {
     commit(std::move(next));
 }
 int Desk::schedule(Shift value, Minute now) {
+    require(session_.manager(), "Manager access required.");
     require(!value.cancelled, "Use the service cancellation command.");
     require(value.start > now, "Choose a future departure.");
     State next = state_;
@@ -96,7 +110,8 @@ int Desk::buy(Trip trip, int party, const std::string& name, Minute now, Strateg
     }
     State next = state_;
     const int id = nextOrder(next);
-    next.orders.push_back({id, name, party, now, std::move(trip), Status::Confirmed, false});
+    next.orders.push_back({id, name, party, now, std::move(trip), Status::Confirmed, false, 0,
+                           session_.staff() ? "" : session_.user});
     commit(std::move(next));
     return id;
 }
@@ -106,12 +121,14 @@ int Desk::join(Leg leg, int party, const std::string& name, Minute now) {
     require(leg.seats.empty(), "Waitlist requests cannot reserve a seat.");
     State next = state_;
     const int id = nextOrder(next);
-    next.orders.push_back({id, name, party, now, {leg}, Status::Waiting, false});
+    next.orders.push_back({id, name, party, now, {leg}, Status::Waiting, false, 0,
+                           session_.staff() ? "" : session_.user});
     commit(std::move(next));
     return id;
 }
 std::vector<int> Desk::refund(int id, Minute now) {
     State next = state_;
+    view(id);
     auto& order = editOrder(next, id);
     require(order.status == Status::Confirmed || order.status == Status::Disrupted, "This ticket cannot be refunded.");
     require(order.status == Status::Disrupted || next.depart(order.trip.front()) > now, "This shift has departed");
@@ -122,6 +139,7 @@ std::vector<int> Desk::refund(int id, Minute now) {
 }
 void Desk::withdraw(int id, Minute now) {
     State next = state_;
+    view(id);
     auto& order = editOrder(next, id);
     require(order.status == Status::Waiting, "This request is no longer waiting.");
     require(next.depart(order.trip.front()) > now, "This shift has departed");
@@ -129,6 +147,7 @@ void Desk::withdraw(int id, Minute now) {
     commit(std::move(next));
 }
 Impact Desk::cancel(int shiftId, Minute now) {
+    require(session_.manager(), "Manager access required.");
     const auto affected = impact(state_,shiftId,now);
     State next = state_;
     for (auto& service : next.shifts) if (service.id==shiftId) service.cancelled=true;
@@ -145,7 +164,7 @@ Impact Desk::cancel(int shiftId, Minute now) {
 }
 
 int Desk::rebook(int id, Trip replacement, Minute now) {
-    const auto& original = state_.order(id);
+    const auto& original = view(id);
     require(original.status==Status::Disrupted,"Only a disrupted booking can be replaced.");
     checkTrip(state_,replacement,now,original.party);
     require(sameEndpoints(state_,original.trip,replacement),"Choose the original boarding and destination stations.");
@@ -158,7 +177,7 @@ int Desk::rebook(int id, Trip replacement, Minute now) {
     }
     old.status = Status::Rebooked;
     old.replacement = reference;
-    next.orders.push_back({reference,original.name,original.party,now,std::move(replacement),Status::Confirmed,false});
+    next.orders.push_back({reference,original.name,original.party,now,std::move(replacement),Status::Confirmed,false,0,original.owner});
     commit(std::move(next));
     return reference;
 }

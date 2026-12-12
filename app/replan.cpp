@@ -18,7 +18,7 @@ void Window::cancelService(int id) {
         confirm("Cancel this service?",summary,"Cancel service",[=]{
             desk_.cancel(id,now_());
             shiftDay_=dateOf(service.start);
-            orderFilter_.clear();
+            orderFilter_.clear();routeFilter_.clear();orderDay_=QDate();orderStatus_=0;selectedOrder_=0;
             unresolvedOnly_=plan.bookings>0;
             showPage(unresolvedOnly_?Page::Orders:Page::Shifts,
                      qs(service.number)+" cancelled. Affected bookings: "+QString::number(plan.bookings)+".");
@@ -27,7 +27,7 @@ void Window::cancelService(int id) {
 }
 
 void Window::replan(int id) {
-    const auto original = data().order(id);
+    const auto original = desk_.view(id);
     const auto trips = alternatives(data(),id,now_());
     if (trips.empty()) {
         notifyError(Error("No replacement fits this group on the travel day or the next day. You can still issue a full refund."));
@@ -72,11 +72,12 @@ void Window::replan(int id) {
     },[&]{
         const auto newId=desk_.rebook(id,trips.at(choices->currentIndex()),now_());
         unresolvedOnly_=false;
-        if (page_==Page::Orders) orderFilter_=ref(newId);
+        orderFilter_.clear();routeFilter_.clear();orderDay_=QDate();orderStatus_=0;selectedOrder_=newId;
         showPage(page_,ref(id)+" rebooked as "+ref(newId)+".");
     });
 }
 void Window::saveTicket(int id) {
+    desk_.view(id);
     const auto dir = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
     const auto path = QFileDialog::getSaveFileName(this,"Save ticket PDF",
                        QDir(dir).filePath(ref(id)+".pdf"), "PDF (*.pdf)");

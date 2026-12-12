@@ -62,7 +62,7 @@ int main() {
             }
             initial.routes.push_back(route);
             initial.shifts.push_back({1,"B1","A1",now+15,capacity});
-            Desk desk(initial,[](const State&){});
+            Desk desk(initial,[](const State&){},{Role::Manager,"test.operator"});
             for (int step=0;step<100;++step) {
                 std::vector<int> active, waiting;
                 for (const auto& order : desk.data().orders) {

@@ -99,6 +99,14 @@ QIcon icon(const QString& type, const QString& color) {
     p.scale(3,3);
     p.setPen(QPen(QColor(color),1.8,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
     if (type == "bus") drawCoach(p);
+    else if(type=="chart") {p.drawLine(3,20,21,20);p.drawLine(5,16,5,10);p.drawLine(12,16,12,4);p.drawLine(19,16,19,8);}
+    else if(type=="settings") {
+        for(int i:{6,13,20}){ const int x=i==13?16:8; p.drawLine(3,i,x-3,i);p.drawLine(x+3,i,21,i);p.drawEllipse(QPoint(x,i),2,2); }
+    }
+    else if(type=="logout") {
+        p.drawLine(11,4,4,4);p.drawLine(4,4,4,20);p.drawLine(4,20,11,20);
+        p.drawLine(10,12,21,12);p.drawLine(17,8,21,12);p.drawLine(17,16,21,12);
+    }
     else if (type == "search") { p.drawEllipse(3,3,14,14); p.drawLine(15,15,21,21); }
     else if (type == "ticket") {
         QPainterPath ticket; ticket.moveTo(2,5); ticket.lineTo(22,5); ticket.lineTo(22,10);

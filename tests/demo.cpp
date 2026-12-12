@@ -125,10 +125,13 @@ int main(int argc,char** argv) {
     app.setStyleSheet(theme());
     try {
         const QDate day(2026,12,12);
-        Desk desk(sample(day),[](const State&){});
+        Desk desk(sample(day),[](const State&){},{Role::Manager,"test.operator"});
         Window window(desk,[=]{return at(day,QTime(10,0));});
         window.show();
         Recorder r(window);
+        r.hold(10);
+        r.click("navSearch");
+        r.click("day1");
         r.tell("01   JOURNEY","Compare tomorrow’s coaches from Edinburgh to Aberdeen.",46);
         auto* party=r.target<QSpinBox>("party");
         r.move(party); party->setValue(2); r.hold(9);
@@ -148,6 +151,8 @@ int main(int argc,char** argv) {
         r.click("confirmBooking");
         r.tell("03   BOOKING","One reference covers both services. Save a PDF or refund before boarding.",54);
         r.click("navAdmin");
+        r.target<QDateEdit>("reportDate")->setDate(day.addDays(1));
+        r.hold(5);
         r.tell("04   OPERATIONS","X42 is full. One passenger is waiting.",42);
         auto* capacity=r.target<QSpinBox>("proposedCapacity");
         r.move(capacity); capacity->setValue(5);

@@ -22,7 +22,7 @@ State decode(const QByteArray& bytes);
 class Storage {
 public:
     explicit Storage(const QString& directory);
-    State load(QDate today);
+    State load(QDate today, bool includeExamples = true);
     void save(const State& state);
     bool canRecover() const;
     State recover();

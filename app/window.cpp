@@ -2,11 +2,14 @@
 #include <QMessageBox>
 #include <QScrollBar>
 #include <QTimer>
+#include <QShortcut>
+#include <QStyle>
+#include <QApplication>
 
 namespace ui {
-Window::Window(Desk& desk, std::function<Minute()> now, Storage* store)
-    : desk_(desk), now_(std::move(now)), store_(store) {
-    setWindowTitle("CoachTicketDesk");
+Window::Window(Desk& desk, std::function<Minute()> now, Storage* store, Accounts* accounts)
+    : desk_(desk), now_(std::move(now)), store_(store), accounts_(accounts) {
+    setWindowTitle("Coach Ticket Desk   /   "+roleTitle(user().role));
     setMinimumSize(960,640);
     resize(1240,824);
     auto* root = new QWidget;
@@ -17,7 +20,7 @@ Window::Window(Desk& desk, std::function<Minute()> now, Storage* store)
     scroll_->setFrameShape(QFrame::NoFrame);
     shell_->addWidget(scroll_,1);
     const auto today = dateOf(now_());
-    shiftDay_ = today.addDays(1);
+    shiftDay_ = today;
     reportDay_ = shiftDay_;
     const auto& names = data().stations;
     query_ = {names.size() > 0 ? names[0] : "", names.size() > 1 ? names[1] : "",
@@ -25,7 +28,16 @@ Window::Window(Desk& desk, std::function<Minute()> now, Storage* store)
     clock_.setObjectName("stationClock");
     clock_.setParent(this);
     clock_.start(1000);
-    showPage(Page::Search);
+    auto shortcut=[&](const QKeySequence& key,Page page){
+        auto* action=new QShortcut(key,this);
+        connect(action,&QShortcut::activated,this,[=]{if(allowed(page))navigate(page);});
+    };
+    shortcut(QKeySequence::Find,Page::Search);
+    shortcut(QKeySequence("Ctrl+J"),user().staff()?Page::Orders:Page::Bookings);
+    shortcut(QKeySequence("Ctrl+,"),Page::Settings);
+    auto* sale=new QShortcut(QKeySequence::New,this);
+    connect(sale,&QShortcut::activated,this,[this]{ if(canLeave())newSale(); });
+    showPage(user().staff()?Page::Today:Page::Search);
 }
 void Window::onDeparture(QWidget* scope, Minute when, Action expire) {
     // Refresh the affected controls in place. Rebuilding the page would erase user input.
@@ -33,71 +45,126 @@ void Window::onDeparture(QWidget* scope, Minute when, Action expire) {
         if (!expired && now_()>=when) { expired=true; expire(); }
     });
 }
+bool Window::allowed(Page to) const {
+    switch(to) {
+    case Page::Search: case Page::Settings:return true;
+    case Page::Seats:return !trip_.empty();
+    case Page::Bookings: case Page::Queue:return !user().staff();
+    case Page::Today: case Page::Orders: case Page::Standby:return user().staff();
+    default:return user().manager();
+    }
+}
+bool Window::canLeave() {
+    if (!dirty_)return true;
+    if (QMessageBox::question(this,"Leave checkout?","Discard this unfinished booking?",
+          QMessageBox::Discard|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Discard)return false;
+    dirty_=false;
+    return true;
+}
+void Window::closeEvent(QCloseEvent* event) {
+    if (canLeave())event->accept();
+    else { signedOut_=false;event->ignore(); }
+}
+void Window::navigate(Page page) {
+    if (!allowed(page) || !canLeave())return;
+    if(page==Page::Orders || page==Page::Standby) {
+        selectedOrder_=0;
+        if(page!=page_) { orderFilter_.clear();unresolvedOnly_=false;orderStatus_=0;orderDay_=QDate();routeFilter_.clear(); }
+    }
+    showPage(page);
+}
+void Window::newSale() {
+    passenger_.clear();trip_.clear();dirty_=false;
+    query_.party=1;
+    query_.earliest=at(dateOf(now_()));
+    query_.until=query_.earliest+day;
+    preference_=Preference::Together;
+    showPage(Page::Search);
+}
 void Window::nav() {
-    if (side_) { shell_->removeWidget(side_); side_->hide(); side_->deleteLater(); }
+    if(side_) {
+        for(auto* b:side_->findChildren<QPushButton*>()) {
+            if(!b->property("destination").isValid())continue;
+            const auto target=Page(b->property("destination").toInt());
+            const bool active=page_==target || (page_==Page::Seats && target==Page::Search);
+            b->setProperty("kind",active?"active":"nav");
+            b->style()->unpolish(b); b->style()->polish(b); b->update();
+        }
+        return;
+    }
     side_ = new QFrame;
-    side_->setFixedWidth(203);
+    side_->setFixedWidth(190);
     side_->setObjectName("rail");
-    auto* v = column(side_,15,6);
-    v->setContentsMargins(14,27,14,22);
-    auto* brand = row();
-    brand->addSpacing(5);
-    auto* logo = label("");
-    logo->setPixmap(icon("bus","#7ee2c3").pixmap(35,35));
-    brand->addWidget(logo);
-    brand->addWidget(label("Coach","brand"));
-    brand->addStretch();
+    auto* v=column(side_,12,3);
+    v->setContentsMargins(12,20,12,14);
+    auto* brand=row(nullptr,0,8);
+    brand->addSpacing(4);
+    auto* logo=label("");
+    logo->setPixmap(icon("bus","#90ead1").pixmap(34,34));
+    brand->addWidget(logo);brand->addWidget(label("Coach","brand"));brand->addStretch();
     v->addLayout(brand);
-    auto section = [&](QString name){
-        v->addSpacing(27);
-        auto* title = label(name,"section");
-        title->setIndent(12);
-        v->addWidget(title);
-        v->addSpacing(3);
+    auto* descriptor=label(user().practice?"PRACTICE   /   OFFLINE":"LOCAL   /   OFFLINE","section");
+    descriptor->setIndent(8);v->addWidget(descriptor);v->addSpacing(6);
+    auto section=[&](QString name){
+        v->addSpacing(11);
+        auto* title=label(name,"section");title->setIndent(8);v->addWidget(title);v->addSpacing(1);
     };
-    auto link = [&](Page to, QString symbol, QString name, QString id){
-        const bool active = page_ == to || (to == Page::Search && page_ == Page::Seats);
-        auto* b = button("  " + name,active ? "active":"nav",id);
-        b->setIcon(icon(symbol,active ? "#8ce9c9" : "#bbd6d3"));
-        b->setIconSize({20,20});
-        b->setAccessibleName(name);
-        connect(b,&QPushButton::clicked,this,[=]{ showPage(to); });
-        v->addWidget(b);
+    auto link=[&](Page to,QString symbol,QString name,QString id){
+        if(!allowed(to))return;
+        auto* b=button("  "+name,page_==to?"active":"nav",id);
+        b->setIcon(icon(symbol,"#b9dfd9"));b->setIconSize({18,18});
+        b->setProperty("destination",int(to));b->setAccessibleName(name);
+        connect(b,&QPushButton::clicked,this,[=]{ navigate(to); });v->addWidget(b);
     };
-    section("PASSENGER");
-    link(Page::Search,"search","Find a journey","navSearch");
-    link(Page::Bookings,"ticket","My bookings","navBookings");
+    section(user().staff()?"TICKET DESK":"TRAVEL");
+    link(Page::Today,"dash","Today","navToday");
+    link(Page::Search,"search",user().staff()?"Sell tickets":"Find a journey","navSearch");
+    link(Page::Bookings,"ticket","My tickets","navBookings");
     link(Page::Queue,"clock","Waiting list","navQueue");
-    section("OPERATIONS");
-    link(Page::Dashboard,"dash","Overview","navAdmin");
-    link(Page::Shifts,"bus","Services","navShifts");
-    link(Page::Stations,"station","Stations","navStations");
-    link(Page::Routes,"route","Routes","navRoutes");
-    link(Page::Orders,"ticket","All bookings","navOrders");
-    link(Page::Standby,"clock","Manage queue","navStandby");
+    link(Page::Orders,"ticket","Bookings","navOrders");
+    link(Page::Standby,"clock","Waiting list","navStandby");
+    if(user().manager()){
+        section("MANAGEMENT");
+        link(Page::Dashboard,"chart","Reports","navAdmin");
+        link(Page::Shifts,"bus","Services","navShifts");
+        link(Page::Stations,"station","Stations","navStations");
+        link(Page::Routes,"route","Routes","navRoutes");
+    }
     v->addStretch();
-    auto* footer = label("   Local ticket desk","railText");
-    if (store_) footer->setToolTip(store_->path());
-    v->addWidget(footer);
+    link(Page::Settings,"settings","Settings","navSettings");
+    auto* who=label(qs(user().user),"railName");who->setIndent(9);
+    who->setText(who->fontMetrics().elidedText(who->text(),Qt::ElideRight,146));
+    auto* role=label(roleTitle(user().role),"railText");role->setIndent(9);
+    v->addSpacing(6);v->addWidget(who);v->addWidget(role);
+    auto* leave=button(user().practice?"  Exit practice":"  Sign out","nav","signOut");
+    leave->setIcon(icon("logout","#b9dfd9"));v->addWidget(leave);
+    connect(leave,&QPushButton::clicked,this,[this]{ signedOut_=true; close(); });
     shell_->insertWidget(0,side_);
 }
 void Window::showPage(Page page, const QString& message) {
+    require(allowed(page),"This workspace is unavailable for your role.");
+    const auto restore=page_==page ? scroll_->verticalScrollBar()->value():0;
+    if(page!=Page::Seats)dirty_=false;
     page_ = page;
     nav();
     if (auto* old = scroll_->takeWidget()) { old->hide(); old->deleteLater(); }
     auto* canvas = new QWidget;
     canvas->setObjectName("canvas");
-    body_ = column(canvas,0,16);
+    body_ = column(canvas,0,14);
     body_->setContentsMargins(23,18,23,26);
     if (store_ && !store_->warning().isEmpty()) {
         auto* l = label(store_->warning(),"error"); l->setWordWrap(true); body_->addWidget(l);
     }
     if (!message.isEmpty()) {
         auto* l = label(message,"success");
+        notice_=l;
+        QTimer::singleShot(6500,l,[l]{ l->hide(); });
         l->setWordWrap(true);
         body_->addWidget(l);
     }
     switch (page) {
+    case Page::Today: today(); break;
+    case Page::Settings: settings(); break;
     case Page::Search: searchPage(); break;
     case Page::Seats: checkout(); break;
     case Page::Bookings: case Page::Orders: case Page::Queue: case Page::Standby:
@@ -109,19 +176,20 @@ void Window::showPage(Page page, const QString& message) {
     }
     body_->addStretch();
     scroll_->setWidget(canvas);
-    scroll_->verticalScrollBar()->setValue(0);
+    scroll_->verticalScrollBar()->setValue(restore);
+    if(restore)QTimer::singleShot(0,canvas,[this,restore]{scroll_->verticalScrollBar()->setValue(restore);});
 }
 void Window::header(const QString& title, const QString& subtitle) {
     auto* h = row();
     auto* v = column(nullptr,0,6);
-    if (page_==Page::Search) v->addStretch();
+    if (page_==Page::Search && !user().staff()) v->addStretch();
     v->addWidget(label(title,"title"));
     auto* sub = label(subtitle,"muted");
     sub->setWordWrap(true);
     v->addWidget(sub);
-    if (page_==Page::Search) v->addStretch();
+    if (page_==Page::Search && !user().staff()) v->addStretch();
     h->addLayout(v,1);
-    if (page_ == Page::Search) h->addWidget(landscape(),1);
+    if (page_ == Page::Search && !user().staff()) h->addWidget(landscape(),1);
     body_->addLayout(h);
 }
 void Window::notifyError(const std::exception& e) {

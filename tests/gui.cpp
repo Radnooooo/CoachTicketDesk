@@ -46,7 +46,7 @@ int main(int argc,char** argv) {
     try {
         const QDate today(2026,12,12);
         const auto now = at(today,QTime(10,30));
-        Desk desk(sample(today),[](const State&){});
+        Desk desk(sample(today),[](const State&){},{Role::Manager,"test.operator"});
         Window w(desk,[=]{return now;});
         w.show();
         auto shot = [&](const QString& name) {
@@ -56,8 +56,31 @@ int main(int argc,char** argv) {
                 require(dir.mkpath(".") && w.grab().save(dir.filePath(name+".png")),"Save screenshot");
             }
         };
+        shot("today");
+        require(get<QPushButton>(&w,"newSale")!=nullptr,"Desk launch");
+        QTemporaryDir home;require(home.isValid(),"Account root");
+        Accounts profiles(home.path());
+        QTimer::singleShot(40,[&]{
+            if(auto* login=QApplication::activeModalWidget()) {
+                if(argc>1)login->grab().save(QDir(QString::fromLocal8Bit(argv[1])).filePath("login.png"));
+                get<QPushButton>(login,"practice")->click();
+            }
+        });
+        const auto preview=signIn(profiles);
+        require(preview && preview->practice && preview->role==Role::Clerk && profiles.empty(),"Isolated practice");
+        Desk visitor(sample(today),[](const State&){},{Role::Passenger,"casey"});
+        Window self(visitor,[=]{return now;}); self.show(); settle();
+        require(!self.findChild<QPushButton*>("navOrders") && !self.findChild<QPushButton*>("navAdmin"),"Passenger isolation");
+        bool denied=false;try{self.showPage(Page::Shifts);}catch(const Error&){denied=true;}
+        require(denied,"Reject direct navigation outside role");
+        click(&self,"navBookings");
+        require(!self.findChild<QPushButton*>("refund"),"No unrelated orders");
+        self.close();settle();
+        click(&w,"navSearch");
+        click(&w,"day1");
         shot("journeys");
         click(&w,"navAdmin");
+        get<QDateEdit>(&w,"reportDate")->setDate(today.addDays(1));settle();
         get<QSpinBox>(&w,"proposedCapacity")->setValue(5);
         require(get<QLabel>(&w,"forecast")->text().startsWith("1 promoted, 0") && desk.data().shift(5).capacity==4 &&
                 desk.data().order(8).status==Status::Waiting,"Preview leaves real inventory unchanged");
@@ -101,6 +124,7 @@ int main(int argc,char** argv) {
         preference->setCurrentIndex(0); preference->activated(0);
         click(&w,"seat_0_8");
         get<QLineEdit>(&w,"passenger")->setText("Taylor Quinn");
+        require(w.findChild<QLabel*>("separation")->isVisible(),"Warn when a pair is split");
         shot("seats");
         click(&w,"confirmBooking");
         const auto id=desk.data().orders.back().id;
@@ -171,6 +195,7 @@ int main(int argc,char** argv) {
         click(&w,"reviewCapacity");
         require(dialogOk && desk.data().shift(1).capacity==35,"Confirmed capacity preview");
         click(&w,"navShifts");
+        if(get<QCheckBox>(&w,"allDates")->isChecked())get<QCheckBox>(&w,"allDates")->click();
         get<QLineEdit>(&w,"serviceFilter")->setText("X20");
         click(&w,"filterServices");
         get<QTableWidget>(&w,"services")->selectRow(0);
@@ -193,14 +218,14 @@ int main(int argc,char** argv) {
         Window timed(desk,[&]{return clock;});
         timed.show();
         settle();
-        click(&timed,"day0");
+        click(&timed,"navSearch");
         click(&timed,"choose");
         get<QLineEdit>(&timed,"passenger")->setText("Unsaved name");
         clock+=1;
         QMetaObject::invokeMethod(timed.findChild<QTimer*>("stationClock"),"timeout",Qt::DirectConnection);
         require(!timed.findChild<QPushButton*>("confirmBooking")->isEnabled() &&
                 get<QLineEdit>(&timed,"passenger")->text()=="Unsaved name","Expire checkout in place");
-        click(&timed,"navShifts");
+        timed.showPage(Page::Shifts);settle();
         get<QDateEdit>(&timed,"serviceDate")->setDate(today.addDays(1));
         clock+=61;
         QMetaObject::invokeMethod(timed.findChild<QTimer*>("stationClock"),"timeout",Qt::DirectConnection);

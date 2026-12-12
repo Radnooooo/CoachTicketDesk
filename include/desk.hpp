@@ -45,6 +45,14 @@ enum class Status { Confirmed, Waiting, Refunded, Withdrawn, Disrupted, Rebooked
 enum class Strategy { FirstFit, BestFit, LowFragmentation };
 enum class Preference { Together, Window, Aisle, Any };
 enum class Sort { Earliest, Cheapest, FewestChanges };
+enum class Role { Passenger, Clerk, Manager };
+struct Session {
+    Role role;
+    std::string user;
+    bool practice = false;
+    bool staff() const { return role != Role::Passenger; }
+    bool manager() const { return role == Role::Manager; }
+};
 struct Order {
     int id = 0;
     std::string name;
@@ -54,6 +62,7 @@ struct Order {
     Status status = Status::Confirmed;
     bool promoted = false;
     int replacement = 0;
+    std::string owner{};
 };
 struct State {
     std::vector<std::string> stations;
@@ -99,7 +108,10 @@ std::string statusText(const Shift&, Minute now);
 class Desk {
 public:
     using Save = std::function<void(const State&)>;
-    explicit Desk(State state, Save save);
+    Desk(State state, Save save, Session session);
+    const Session& session() const { return session_; }
+    bool visible(const Order& o) const;
+    const Order& view(int id) const;
     const State& data() const { return state_; }
     void station(std::string name, const std::string& previous = {});
     void route(Route value, const std::string& previous = {});
@@ -112,6 +124,7 @@ public:
     Impact cancel(int shiftId, Minute now);
     int rebook(int id, Trip replacement, Minute now);
 private:
+    Session session_;
     State state_;
     Save save_;
     void commit(State next);

@@ -25,7 +25,7 @@ void rejects(Fn f, const char* test) {
 }
 void sales() {
     auto ignore = [](const State&){};
-    Desk shop(fixture(),ignore);
+    Desk shop(fixture(),ignore,{Role::Manager,"test.operator"});
     const Leg ab{1,0,1,{1}}, bc{1,1,2,{1}}, ac{1,0,2,{}};
     shop.buy({ab},1,"Ada",now);
     shop.buy({bc},1,"Bert",now);
@@ -54,7 +54,7 @@ void sales() {
     ok(booked(shop.data(),1,1) == 2, "intermediate stop still open");
 }
 void planning() {
-    Desk shop(fixture(),[](const State&){});
+    Desk shop(fixture(),[](const State&){},{Role::Manager,"test.operator"});
     Query q{"A","C",now,now+60,1};
     const auto r = search(shop.data(),q,now);
     ok(r.journeys.size() == 2 && r.journeys.front().size() == 1, "20-minute transfer accepted, 19-minute rejected");
@@ -81,7 +81,7 @@ void planning() {
 void groups() {
     auto s=fixture();
     s.shifts[0].capacity=9;
-    Desk shop(s,[](const State&){});
+    Desk shop(s,[](const State&){},{Role::Manager,"test.operator"});
     const Leg ac{1,0,2,{}};
     shop.buy({{1,0,2,{1,4}}},2,"Occupant",now);
     auto seats = [&](int n,Preference p) {
@@ -97,7 +97,7 @@ void groups() {
     ok(search(shop.data(),q,now).journeys.size()==1,"direct filter excludes cheaper connections");
 }
 void statistics() {
-    Desk shop(fixture(),[](const State&){});
+    Desk shop(fixture(),[](const State&){},{Role::Manager,"test.operator"});
     auto empty = report(shop.data(),now+day,now);
     ok(empty.services.empty() && empty.utilization()==0,"no divide by zero on unscheduled day");
     auto& s = shop.data();
@@ -117,7 +117,7 @@ void statistics() {
 }
 void disruptions() {
     bool fail=false;
-    Desk desk(fixture(),[&](const State&){if(fail) throw Error("Write failed");});
+    Desk desk(fixture(),[&](const State&){if(fail) throw Error("Write failed");},{Role::Manager,"test.operator"});
     const auto& s=desk.data();
     const Leg ab{1,0,1,{}}, bc{2,0,1,{}};
     int id=desk.buy({ab,bc},1,"Ada",now);
@@ -161,7 +161,7 @@ void disruptions() {
 }
 void administration() {
     bool fail = false;
-    Desk shop(fixture(),[&](const State&){ if(fail) throw Error("disk full"); });
+    Desk shop(fixture(),[&](const State&){ if(fail) throw Error("disk full"); },{Role::Manager,"test.operator"});
     rejects([&]{shop.station("a");}, "unique station names");
     shop.station("北京","B");
     ok(shop.data().stops(1)[1].station == "北京" && shop.data().stops(2)[0].station == "北京", "rename station in all routes");

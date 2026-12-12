@@ -1,4 +1,4 @@
-#include "storage.hpp"
+#include "accounts.hpp"
 #include <QCoreApplication>
 #include <QFile>
 #include <QTemporaryDir>
@@ -11,14 +11,43 @@ int main(int argc, char** argv) {
         QTemporaryDir temp;
         require(temp.isValid(),"Temporary storage");
         const auto dir = temp.filePath("ticket 数据/data");
+        require(QDir().mkpath(dir),"Home directory");
+        Accounts users(dir);
+        const auto manager=users.setup("Manager.01","test-passphrase-m");
+        const auto passenger=users.registerPassenger("rider.one","test-passphrase-p");
+        users.add(manager,"agent",Role::Clerk,"test-passphrase-c");
+        const auto agent=Accounts(dir).login("AGENT","test-passphrase-c");
+        auto blockedCommand=[](auto command){
+            try {command();}catch(const Error&){return true;}return false;
+        };
+        require(blockedCommand([&]{users.setup("others","test-passphrase-m");}) &&
+                blockedCommand([&]{users.add(passenger,"other",Role::Manager,"test-passphrase");}) &&
+                blockedCommand([&]{users.enable(manager,qs(manager.user),false);}),"Protect manager access");
+        users.enable(manager,"agent",false);
+        require(blockedCommand([&]{users.login("agent","test-passphrase-c");}),"Disabled account");
+        users.enable(manager,"agent",true);
+        users.change(agent,"test-passphrase-c","another-test-pass");
+        require(blockedCommand([&]{users.login("agent","test-passphrase-c");}) &&
+                users.login("agent","another-test-pass").role==Role::Clerk,"Change passphrase");
+        QFile protectedFile(QDir(dir).filePath("accounts.json"));
+        require(protectedFile.open(QIODevice::ReadOnly) && !protectedFile.readAll().contains("test-pass"),"No clear text password");
         const QDate dayOne(2026,12,31);
         QByteArray expected;
         {
             Storage store(dir);
             auto s = store.load(dayOne);
+            Desk self(s,[](const State&){},passenger);
+            auto mine=self.buy({{1,0,4,{}}},1,"Alex",at(dayOne));
+            require(self.view(mine).owner==passenger.user && blockedCommand([&]{self.view(7);}) &&
+                    blockedCommand([&]{self.refund(7,at(dayOne));}) && blockedCommand([&]{self.cancel(1,at(dayOne));}),
+                    "Account ownership even for identical names");
+            Desk other(decode(encode(self.data())),[](const State&){},{Role::Passenger,"rider.two"});
+            Desk worker(self.data(),[](const State&){},agent);
+            require(blockedCommand([&]{other.refund(mine,at(dayOne));}) &&
+                    blockedCommand([&]{worker.station("Other");}) && worker.view(mine).id==mine,"Desk permissions");
             require(dateOf(s.shift(1).start) == QDate(2027,1,1), "Year rollover");
             require(encode(decode(encode(s))) == encode(s),"JSON round trip");
-            Desk interrupted(s,[](const State&){});
+            Desk interrupted(s,[](const State&){},{Role::Manager,"test.operator"});
             interrupted.cancel(5,at(dayOne));
             int newId = interrupted.rebook(7,alternatives(interrupted.data(),7,at(dayOne)).at(0),at(dayOne));
             auto restored=decode(encode(interrupted.data()));
@@ -27,7 +56,7 @@ int main(int argc, char** argv) {
             bool blocked = false;
             try { Storage again(dir); } catch (const Error&) { blocked = true; }
             require(blocked,"Second instance must not write");
-            Desk shop(s,[&](const State& next){ store.save(next); });
+            Desk shop(s,[&](const State& next){ store.save(next); },{Role::Manager,"test.operator"});
             shop.station("长沙, 南站");
             expected = encode(shop.data());
             shop.buy({{1,0,4,{}}},1,"林雨",at(dayOne));

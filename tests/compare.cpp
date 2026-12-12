@@ -22,7 +22,7 @@ int main() {
             }
             state.routes.push_back(route);
             state.shifts.push_back({1,"C1","LINE",30000100,12});
-            Desk desk(state,[](const State&){});
+            Desk desk(state,[](const State&){},{Role::Manager,"test.operator"});
             for (int i=0; i<55; ++i) {
                 const int from = int(sample()%8);
                 const int to = from+1+int(sample()%unsigned(8-from));

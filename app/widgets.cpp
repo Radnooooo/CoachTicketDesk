@@ -27,7 +27,7 @@ QPushButton* button(const QString& text, const QString& kind, const QString& id)
     w->setProperty("kind",kind);
     w->setObjectName(id);
     w->setCursor(Qt::PointingHandCursor);
-    w->setMinimumHeight(36);
+    w->setMinimumHeight(kind=="detail"?20:36);
     return w;
 }
 QVBoxLayout* column(QWidget* parent, int inset, int gap) {
@@ -157,7 +157,7 @@ QString theme() {
     QWidget { font-size: 14px; color: #173535; }
     QMainWindow, QDialog, #canvas, QScrollArea { background: #f4f7f7; border: 0; }
     QLabel { background: transparent; border: none; }
-    QLabel#title { font-size: 30px; font-weight: 700; color: #122f32; }
+    QLabel#title { font-size: 26px; font-weight: 700; color: #122f32; }
     QLabel#heading { font-size: 20px; font-weight: 650; }
     QLabel#strong { font-size: 15px; font-weight: 600; }
     QLabel#caption { color: #466164; font-weight: 600; font-size: 13px; }
@@ -170,11 +170,28 @@ QString theme() {
     QLabel#slate { color: #476068; background: #edf2f4; }
     QLabel#success, QLabel#error { padding: 10px 14px; border-radius: 8px; color: #065848; background: #d6f3e5; }
     QLabel#error { background: #fce9e4; color: #943d2a; }
-    #rail { background: #102f33; }
+    #rail, #welcomeRail { background: #102f33; }
+    #welcome { background:#ffffff; }
+    #wordmark { font-size:42px; color:white; font-weight:700; }
+    #introTitle { font-size:19px; color:white; font-weight:600; }
+    #railName { color:#fff; font-size:14px; font-weight:650; }
+    #railText { font-size:13px; }
+    #metric { font-size:25px; font-weight:700; color:#073d3e; }
+    #eyebrow { color:#517373; font-size:11px; letter-spacing:1px; font-weight:650; }
+    #coachCabin { background:#f6faf9; border:2px solid #c8dcd8; border-radius:23px; }
+    #frontGlass { border-top:4px solid #99b9b6; color:#486662; padding-top:4px; font-size:11px; }
+    #separation, #callout { background:#fff3dd; color:#814907; padding:9px; border-radius:6px; }
+    #rule { background:#dce7e6; }
+    QPushButton[kind="link"] { background:transparent; border:0; color:#087868; padding:0 6px; }
+    QPushButton[kind="link"]:hover { background:#e3f4ee; }
+    QPushButton[kind="nav"],QPushButton[kind="active"] { min-height:32px; }
+    QTableView { background:white; color:#173535; border:1px solid #dee7e7; border-radius:8px; }
+    QTableView::item { padding:3px; border-bottom:1px solid #e5edec; }
+    QTableView::item:selected { background:#def3ea; color:#0c5147; }
     #brand { color: white; font-size: 24px; font-weight: bold; }
     #section { color: #94b7b6; font-size: 11px; font-weight: 600; letter-spacing: 1.6px; }
     #railText { color: #b5cecb; font-size: 13px; }
-    #panel { background: white; border: 1px solid #dee7e7; border-radius: 14px; }
+    #panel { background: white; border: 1px solid #dee7e7; border-radius: 10px; }
     QPushButton { border: 1px solid #cadaDA; background: #fff; color: #18534f; padding: 0 14px;
                   font-size: 14px; font-weight: 600; border-radius: 8px; }
     QPushButton:hover { background: #edf8f4; border-color: #73b2a5; }
@@ -188,7 +205,7 @@ QString theme() {
     QPushButton[kind="danger"] { color: #a23728; border-color: #efcbc5; }
     QPushButton[kind="danger"]:hover { background: #fff1ed; }
     QPushButton[kind="nav"], QPushButton[kind="active"] { color: #c5d9d7; text-align: left; border: 0;
-                  padding: 2px 13px; font-weight: 500; background: transparent; min-height: 39px; }
+                  padding: 2px 13px; font-weight: 500; background: transparent; min-height: 33px; }
     QPushButton[kind="nav"]:hover { background: #214449; }
     QPushButton[kind="active"] { background: #275351; color: #fff; font-weight: 600; }
     QPushButton:disabled { color: #829294; border-color: #e0e9e9; background: #eef3f3; }
@@ -222,6 +239,9 @@ QString theme() {
     QProgressBar { background: #e5edec; border: 0; border-radius: 4px; }
     QProgressBar::chunk { background: #15977f; border-radius: 4px; }
     QProgressBar[critical="true"]::chunk { background: #e19b42; }
+    QLabel#highlight { color:#087365;font-weight:600;font-size:12px; }
+    QLabel#limited { color:#994715;font-weight:600;font-size:12px; }
+    QPushButton[kind="detail"] {padding:0 4px;border:0;min-height:20px;max-height:22px;font-size:12px;color:#087365;}
     QToolTip { background: #173939; color: white; padding: 5px; }
     )";
 }

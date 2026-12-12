@@ -27,7 +27,25 @@ public:
 };
 }
 void Window::searchPage() {
-    header("Find a journey","Compare direct coaches and connections across Scotland.");
+    header(user().staff()?"Sell tickets":"Find a journey",user().staff()?
+           "Choose a departure, assign seats and issue a ticket.":"Compare direct routes and connections across Scotland.");
+    if(!user().staff()) {
+        const Order* next=nullptr;
+        int promoted=0,changes=0;
+        for(const auto& o:data().orders)if(desk_.visible(o)) {
+            if(o.status==Status::Disrupted)++changes;
+            if(o.status!=Status::Confirmed || data().depart(o.trip[0])<=now_())continue;
+            if(o.promoted)++promoted;
+            if(!next || data().depart(o.trip[0])<data().depart(next->trip[0]))next=&o;
+        }
+        if(next || changes) {
+            const auto text=changes?QString("%1 booking(s) affected by cancellations   ·   Review tickets").arg(changes):
+                (promoted?"Standby seats confirmed   /   ":"Next trip   /   ")+endpoints(data(),next->trip)+
+                "     "+dateText(data().depart(next->trip[0]))+"  "+timeText(data().depart(next->trip[0]));
+            auto* jump=button(text,changes?"danger":"dateOn","upcoming");
+            connect(jump,&QPushButton::clicked,this,[this]{navigate(Page::Bookings);});body_->addWidget(jump,0,Qt::AlignLeft);
+        }
+    }
     auto* form = new SearchForm;
     auto* fields = row(nullptr,0,9);
     auto* from = combo(stations(data()),qs(query_.from));
@@ -83,17 +101,44 @@ void Window::searchPage() {
         }
         query_ = {str(from->currentText()),str(to->currentText()),at(date->date(),time->time()),
                   at(date->date().addDays(1)),count->value(),Sort(sort->currentIndex()),direct->isChecked()};
+        auto pair=std::make_pair(query_.from,query_.to);
+        recent_.erase(std::remove(recent_.begin(),recent_.end(),pair),recent_.end());
+        recent_.insert(recent_.begin(),pair); if(recent_.size()>3)recent_.resize(3);
         showPage(Page::Search);
     };
     connect(find,&QPushButton::clicked,this,update);
     connect(sort,&QComboBox::activated,this,update);
+    if(!recent_.empty()) {
+        auto* routes=row(nullptr,0,8);int shown=0;
+        for(const auto& recent:recent_) {
+            if((recent.first==query_.from && recent.second==query_.to) ||
+               from->findText(qs(recent.first))<0 || to->findText(qs(recent.second))<0)continue;
+            if(!shown++)routes->addWidget(label("Recent","muted"));
+            auto* use=button(qs(recent.first)+" → "+qs(recent.second),"link");
+            connect(use,&QPushButton::clicked,this,[=]{
+                from->setCurrentText(qs(recent.first));to->setCurrentText(qs(recent.second));update();
+            });
+            routes->addWidget(use);
+        }
+        if(shown){routes->addStretch();body_->addLayout(routes);}else delete routes;
+    }
     auto* dates = row(nullptr,0,8);
     const auto selectedDate = dateOf(query_.earliest);
     const auto firstDate = std::max(dateOf(now_()),selectedDate.addDays(-1));
     for (int d=0; d<3; ++d) {
         const auto pick = firstDate.addDays(d);
         const auto text = QLocale(QLocale::English).toString(pick,"ddd d MMM");
-        auto* shortcut = button(text,pick==selectedDate?"dateOn":"dateOff","day"+QString::number(d));
+        auto daily=query_;
+        daily.earliest=at(pick);daily.until=daily.earliest+day;
+        int best=0;
+        if(daily.from!=daily.to && !daily.from.empty()) {
+            for(const auto& trip:search(data(),daily,now_()).journeys) {
+                const auto fare=data().fare(trip)*daily.party;
+                if(!best || fare<best)best=fare;
+            }
+        }
+        auto* shortcut = button(text+(best?"   "+money(best):"   —"),pick==selectedDate?"dateOn":"dateOff","day"+QString::number(d));
+        shortcut->setToolTip("Lowest available total on this date, all departure times");
         shortcut->setAccessibleName("Depart "+text);
         connect(shortcut,&QPushButton::clicked,this,[=]{ date->setDate(pick); update(); });
         dates->addWidget(shortcut);
@@ -125,7 +170,23 @@ void Window::searchPage() {
         h->addWidget(tomorrow);
         body_->addWidget(empty);
     }
-    for (const auto& trip : results.journeys) body_->addWidget(resultCard(trip,false));
+    int lowest=0;
+    Minute quickest=0;
+    for(const auto& trip:results.journeys) {
+        const auto cost=data().fare(trip);
+        const auto length=data().arrive(trip.back())-data().depart(trip.front());
+        if(!lowest || cost<lowest)lowest=cost;
+        if(!quickest || length<quickest)quickest=length;
+    }
+    bool markedCheap=false, markedFast=false;
+    for (const auto& trip : results.journeys) {
+        QString badge;
+        if(!markedCheap && data().fare(trip)==lowest) { badge="Lowest fare";markedCheap=true; }
+        else if(!markedFast && data().arrive(trip.back())-data().depart(trip.front())==quickest) {
+            badge="Fastest";markedFast=true;
+        }
+        body_->addWidget(resultCard(trip,false,results.journeys.size()>1?badge:""));
+    }
     if (!results.standby.empty()) {
         body_->addSpacing(4);
         body_->addWidget(label("Waiting list available","heading"));
@@ -145,7 +206,7 @@ void Window::searchPage() {
     connect(time,&QTimeEdit::timeChanged,form,dirty);
     connect(count,&QSpinBox::valueChanged,form,dirty);
 }
-QWidget* Window::resultCard(Trip trip, bool standby) {
+QWidget* Window::resultCard(Trip trip, bool standby,QString badge) {
     const auto& s = data();
     const auto& first = trip.front();
     const auto& last = trip.back();
@@ -162,10 +223,12 @@ QWidget* Window::resultCard(Trip trip, bool standby) {
     }
     auto* card = panel();
     card->setToolTip(Qt::convertFromPlainText(detail.join("\n")));
-    auto* h = row(card,19,15);
+    auto* stack=column(card,15,10);
+    auto* h=row(nullptr,0,12);stack->addLayout(h);
     auto* service = column(nullptr,0,7);
     service->addWidget(tag(change ? "1 change" : "Direct",change ? "amber" : "mint"));
     service->addWidget(label(codes.join(" + "),"caption"));
+    if(!badge.isEmpty())service->addWidget(label(badge,"highlight"));
     h->addLayout(service,2);
     auto end = [&](Minute minute, QString name, bool arrival) {
         auto* block = column(nullptr,0,4);
@@ -183,13 +246,21 @@ QWidget* Window::resultCard(Trip trip, bool standby) {
     const int n = first.to-first.from-1;
     const auto stops = change ? "via "+qs(s.stops(first.shift)[first.to].station) :
                       n==0 ? QString("Non-stop") : QString("%1 stop%2").arg(n).arg(n==1?"":"s");
-    middle->addWidget(label(stops,"muted"),0,Qt::AlignCenter);
+    auto* more=button(stops+"   +","detail");
+    more->setAccessibleName("View stops on "+codes.join(" and "));
+    auto* stopsPanel=itinerary(trip,false);
+    stopsPanel->hide();stack->addWidget(stopsPanel);
+    connect(more,&QPushButton::clicked,card,[=]{
+        const bool open=stopsPanel->isHidden();stopsPanel->setVisible(open);more->setText(stops+(open?"   −":"   +"));
+    });
+    middle->addWidget(more,0,Qt::AlignCenter);
     h->addLayout(middle,4);
     h->addSpacing(2);
     end(b,qs(s.stops(last.shift)[last.to].station),true);
     auto* price = column(nullptr,0,4);
     price->addWidget(label(money(s.fare(trip)*query_.party),"price"),0,Qt::AlignRight);
-    price->addWidget(label(free==0 ? "Sold out" : QString("%1 seat%2 left").arg(free).arg(free==1?"":"s"),"muted"),0,Qt::AlignRight);
+    price->addWidget(label(free==0 ? "Sold out" : QString("%1 seat%2 left").arg(free).arg(free==1?"":"s"),
+                            free<=4?"limited":"muted"),0,Qt::AlignRight);
     h->addLayout(price,2);
     auto* choose = button(standby ? "Join list" : "Select",standby?"secondary":"primary",standby?"wait":"choose");
     choose->setMinimumSize(95,39);
@@ -201,7 +272,7 @@ QWidget* Window::resultCard(Trip trip, bool standby) {
     });
     connect(choose,&QPushButton::clicked,this,[=]{
         if (now_()>=a) { showPage(Page::Search); return; }
-        trip_ = trip; standby_ = standby; showPage(Page::Seats);
+        returnPage_=Page::Search;trip_ = trip; standby_ = standby; showPage(Page::Seats);
     });
     h->addWidget(choose);
     return card;

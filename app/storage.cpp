@@ -45,7 +45,7 @@ State parse(const QByteArray& bytes, Minute offset) {
     QJsonParseError error;
     const auto root = QJsonDocument::fromJson(bytes,&error).object();
     const int schema = root["schema"].toInt();
-    require(error.error == QJsonParseError::NoError && (schema == 1 || schema == 2),
+    require(error.error == QJsonParseError::NoError && (schema >= 1 && schema <= 3),
             "Unreadable or unsupported ticket file.");
     State state;
     for (const auto item : array(root["stations"])) state.stations.push_back(string(item));
@@ -63,14 +63,15 @@ State parse(const QByteArray& bytes, Minute offset) {
         auto v = item.toObject();
         require(schema==1 || v["cancelled"].isBool(),"Invalid service status.");
         state.shifts.push_back({number(v["id"]),string(v["number"]),string(v["route"]),
-                                number(v["start"])+offset,number(v["capacity"]),schema==2 && v["cancelled"].toBool()});
+                                number(v["start"])+offset,number(v["capacity"]),schema>=2 && v["cancelled"].toBool()});
     }
     for (const auto item : array(root["orders"])) {
         auto v = item.toObject();
         const auto status = statuses.indexOf(v["status"].toString());
-        require(status >= 0 && (schema==2 || status<4) && v["promoted"].isBool(), "Invalid booking status.");
+        require(status >= 0 && (schema>=2 || status<4) && v["promoted"].isBool(), "Invalid booking status.");
         Order o{number(v["id"]),string(v["name"]),number(v["party"]),
-                number(v["created"])+offset,{},Status(status),v["promoted"].toBool(),schema==2?number(v["replacement"]):0};
+                number(v["created"])+offset,{},Status(status),v["promoted"].toBool(),schema>=2?number(v["replacement"]):0};
+        if (schema>=3) o.owner=string(v["owner"]);
         for (const auto part : array(v["trip"])) {
             auto l = part.toObject();
             Leg leg{number(l["shift"]),number(l["from"]),number(l["to"]),{}};
@@ -124,9 +125,9 @@ QByteArray encode(const State& s) {
             trip.append(Object{{"shift",l.shift},{"from",l.from},{"to",l.to},{"seats",seats}});
         }
         orders.append(Object{{"id",o.id},{"name",qs(o.name)},{"party",o.party},{"created",int(o.created)},
-                             {"trip",trip},{"status",statuses.at(int(o.status))},{"promoted",o.promoted},{"replacement",o.replacement}});
+                             {"trip",trip},{"status",statuses.at(int(o.status))},{"promoted",o.promoted},{"replacement",o.replacement},{"owner",qs(o.owner)}});
     }
-    return QJsonDocument(Object{{"schema",2},{"stations",stations},{"routes",routes},
+    return QJsonDocument(Object{{"schema",3},{"stations",stations},{"routes",routes},
                                 {"shifts",shifts},{"orders",orders}}).toJson();
 }
 
@@ -149,11 +150,12 @@ Storage::Storage(const QString& directory) : dir_(directory), lock_(dir_.filePat
     lock_.setStaleLockTime(0);
     require(lock_.tryLock(), "Could not lock station data. Close other instances and check permissions.");
 }
-State Storage::load(QDate today) {
+State Storage::load(QDate today, bool includeExamples) {
     const auto path = dir_.filePath("desk.json");
     if (!QFile::exists(path)) {
         require(!canRecover(), "Primary data file is missing.");
         auto initial = sample(today);
+        if (!includeExamples) initial.orders.clear();
         save(initial);
         return initial;
     }

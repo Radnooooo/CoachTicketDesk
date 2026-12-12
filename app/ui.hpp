@@ -1,5 +1,7 @@
 #pragma once
-#include "storage.hpp"
+#include "accounts.hpp"
+#include <QPointer>
+#include <QCloseEvent>
 #include "analytics.hpp"
 #include <QComboBox>
 #include <QDateEdit>
@@ -49,15 +51,35 @@ void formDialog(QWidget* owner, const QString& title, const QString& action,
 QTableWidget* table(const QStringList& headers, int rows, int stretch);
 void cells(QTableWidget* t, int index, const QStringList& values);
 
-enum class Page { Search, Seats, Bookings, Queue, Dashboard, Stations, Routes, Shifts, Orders, Standby };
+std::optional<Session> signIn(Accounts& accounts);
+enum class Page { Today, Settings, Search, Seats, Bookings, Queue, Dashboard, Stations, Routes, Shifts, Orders, Standby };
 class Window final : public QMainWindow {
 public:
-    Window(Desk& desk, std::function<Minute()> now, Storage* store = nullptr);
+    Window(Desk& desk, std::function<Minute()> now, Storage* store = nullptr, Accounts* accounts = nullptr);
+    bool signedOut() const {return signedOut_;}
     void showPage(Page page, const QString& message = {});
 private:
     Desk& desk_;
     std::function<Minute()> now_;
     Storage* store_;
+    Accounts* accounts_;
+    const Session& user() const { return desk_.session(); }
+    bool signedOut_=false, dirty_=false;
+    bool allowed(Page) const;
+    bool canLeave();
+    void closeEvent(QCloseEvent*) override;
+    void navigate(Page);
+    void today();
+    void settings();
+    QWidget* bookingDetail(int id);
+    void newSale();
+    int selectedOrder_=0, orderStatus_=0;
+    QDate orderDay_;
+    QString routeFilter_;
+    bool allShiftDays_=false;
+    std::vector<std::pair<std::string,std::string>> recent_;
+    Page returnPage_=Page::Today;
+    QPointer<QLabel> notice_;
     QTimer clock_;
     Page page_ = Page::Search;
     QVBoxLayout* body_ = nullptr;
@@ -79,7 +101,7 @@ private:
     void nav();
     void header(const QString& title, const QString& subtitle);
     void searchPage();
-    QWidget* resultCard(Trip trip, bool standby);
+    QWidget* resultCard(Trip trip, bool standby,QString badge={});
     void checkout();
     QWidget* itinerary(const Trip& trip, bool withSeats);
     void orders(bool queue, bool admin);

@@ -76,7 +76,7 @@ void Window::dashboard() {
         } catch (const Error& e) { notifyError(e); }
     });
     auto* stats = row(nullptr,0,12);
-    stats->addWidget(statCard("Boardings",QString::number(daily.boardings),
+    stats->addWidget(statCard("Booked boardings",QString::number(daily.boardings),
                             QString("%1 scheduled services").arg(daily.services.size())),1);
     stats->addWidget(statCard("Seat utilization",QString::number(daily.utilization(),'f',1)+"%",
                             QString("%1 / %2 seat segments").arg(daily.occupied).arg(daily.offered)),1);
@@ -164,7 +164,7 @@ void Window::dashboard() {
                 auto trial = service;
                 trial.capacity = capacity->value();
                 try {
-                    Desk sandbox(data(),[](const State&){});
+                    Desk sandbox(data(),[](const State&){},user());
                     sandbox.schedule(trial,now_());
                     int count = 0;
                     for (const auto& o : data().orders)
@@ -199,12 +199,6 @@ void Window::dashboard() {
         segments->addWidget(manage);
         split->addWidget(services,1); split->addWidget(detail,1);
         body_->addLayout(split);
-    }
-    if (store_) {
-        auto* path = label("Data folder    "+store_->path(),"muted");
-        path->setWordWrap(true);
-        path->setTextInteractionFlags(Qt::TextSelectableByMouse);
-        body_->addWidget(path);
     }
 }
 } // namespace ui
