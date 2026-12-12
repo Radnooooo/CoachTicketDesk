@@ -4,6 +4,7 @@
 set -eu
 : "${QT_ROOT:?Set QT_ROOT to your Qt macOS kit}"
 stage=$(mktemp -d "${TMPDIR:-/tmp}/coach-package.XXXXXXXX")
+trap 'rm -rf -- "$stage"' EXIT
 bundle="$stage/CoachTicketDesk.app"
 out="${1:-out/CoachTicketDesk-macOS.zip}"
 mkdir -p "$(dirname "$out")"

@@ -67,6 +67,11 @@ if(APPLE)
 elseif(WIN32)
   target_sources(CoachTicketDesk PRIVATE resources/windows.rc)
   target_include_directories(CoachTicketDesk PRIVATE resources)
+  if(MSVC)
+    set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION ".")
+    set(CMAKE_INSTALL_SYSTEM_RUNTIME_COMPONENT Runtime)
+    include(InstallRequiredSystemLibraries)
+  endif()
 endif()
 set_target_properties(CoachTicketDesk PROPERTIES
   MACOSX_BUNDLE_GUI_IDENTIFIER org.coach.ticketdesk
