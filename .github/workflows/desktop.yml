@@ -1,0 +1,46 @@
+name: Desktop checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  desktop:
+    name: ${{ matrix.os }} / Qt 6.8.3
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2022
+            host: windows
+            arch: win64_msvc2022_64
+            prefix: msvc2022_64
+          - os: macos-15
+            host: mac
+            arch: clang_64
+            prefix: macos
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Qt
+        run: |
+          python -m pip install aqtinstall==3.3.0
+          python -m aqt install-qt ${{ matrix.host }} desktop 6.8.3 ${{ matrix.arch }} -O Qt --archives qtbase qttools
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_PREFIX_PATH="${{ github.workspace }}/Qt/6.8.3/${{ matrix.prefix }}" -DCMAKE_COMPILE_WARNING_AS_ERROR=ON -DCMAKE_BUILD_TYPE=Release
+      - name: Compile
+        run: cmake --build build --config Release --parallel 4
+      - name: Run test suite
+        shell: pwsh
+        run: |
+          $env:PATH = "${{ github.workspace }}/Qt/6.8.3/${{ matrix.prefix }}/bin" + [IO.Path]::PathSeparator + $env:PATH
+          ctest --test-dir build -C Release --output-on-failure
