@@ -196,6 +196,14 @@ QString theme() {
     QScrollBar:vertical { width: 10px; background: transparent; }
     QScrollBar::handle:vertical { background: #bbcdcc; border-radius: 4px; min-height: 28px; }
     QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
+    QPushButton[kind="seat"] { padding: 0; background: #e2f5eb; color: #136654;
+        border: 1px solid #acdcce; border-bottom: 4px solid #a0d1c0; border-radius: 9px; }
+    QPushButton[kind="seat"]:checked, QLabel#selected { background: #087868; color: white;
+        border: 1px solid #076154; border-radius: 7px; }
+    QLabel#selected { font-size: 12px; font-weight: 600; padding: 4px 8px; }
+    QPushButton[kind="seat"]:disabled { color: #778789; background: #e7ebee; border: 1px solid #e7ebee; }
+    QTabBar::tab { padding: 10px 8px; border: none; color: #617476; background: #f0f5f5; }
+    QTabBar::tab:selected { border-bottom: 2px solid #087868; color: #075749; background: white; }
     QToolTip { background: #173939; color: white; padding: 5px; }
     )";
 }
