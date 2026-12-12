@@ -1,5 +1,6 @@
 #pragma once
 #include "storage.hpp"
+#include "analytics.hpp"
 #include <QComboBox>
 #include <QDateEdit>
 #include <QDialog>
@@ -32,7 +33,7 @@ QSpinBox* spin(int low, int high, int value);
 QIcon icon(const QString& type, const QString& color = "#224e4c");
 QWidget* landscape();
 QWidget* track(bool change);
-QString money(int pence);
+QString money(std::int64_t pence);
 QString duration(Minute minutes);
 QString timeText(Minute m);
 QString dateText(Minute m);
@@ -66,7 +67,8 @@ private:
     QString passenger_;
     Preference preference_ = Preference::Together;
     Strategy strategy_ = Strategy::LowFragmentation;
-    QDate shiftDay_;
+    QDate shiftDay_, reportDay_;
+    int reportShift_ = 0;
     QString shiftFilter_, orderFilter_;
     const State& data() const { return desk_.data(); }
     void nav();

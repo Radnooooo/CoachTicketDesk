@@ -68,7 +68,9 @@ QSpinBox* spin(int low, int high, int value) {
     s->setMinimumHeight(40);
     return s;
 }
-QString money(int pence) { return "£" + QString::number(pence / 100.0,'f',2); }
+QString money(std::int64_t pence) {
+    return QString("£%1.%2").arg(pence/100).arg(pence%100,2,10,QChar('0'));
+}
 QString duration(Minute minutes) {
     if (minutes < 60) return QString("%1 min").arg(minutes);
     return QString("%1h %2m").arg(minutes/60).arg(minutes%60,2,10,QChar('0'));
@@ -213,6 +215,10 @@ QString theme() {
     QPushButton[kind="seat"]:disabled { color: #778789; background: #e7ebee; border: 1px solid #e7ebee; }
     QTabBar::tab { padding: 10px 8px; border: none; color: #617476; background: #f0f5f5; }
     QTabBar::tab:selected { border-bottom: 2px solid #087868; color: #075749; background: white; }
+    #rows { background: white; }
+    QProgressBar { background: #e5edec; border: 0; border-radius: 4px; }
+    QProgressBar::chunk { background: #15977f; border-radius: 4px; }
+    QProgressBar[critical="true"]::chunk { background: #e19b42; }
     QToolTip { background: #173939; color: white; padding: 5px; }
     )";
 }

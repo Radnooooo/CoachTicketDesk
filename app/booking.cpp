@@ -214,6 +214,10 @@ void Window::orders(bool queue, bool admin) {
         auto* actions = row();
         actions->addWidget(label(QString("%1 traveller%2").arg(o.party).arg(o.party==1?"":"s"),"muted"));
         actions->addStretch();
+        if (queue && active && future) {
+            const auto ahead = queuePosition(data(),o,now_())-1;
+            actions->addWidget(tag(ahead==0?"First in line":QString("%1 earlier overlapping requests").arg(ahead),"amber"));
+        }
         if (active && future) {
             auto* cancel = button(queue?"Leave queue":"Refund booking","danger",queue?"withdraw":"refund");
             connect(cancel,&QPushButton::clicked,this,[=]{

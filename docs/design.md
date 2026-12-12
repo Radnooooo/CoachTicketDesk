@@ -47,3 +47,9 @@ Run `build/coach_compare` (Windows `build/Release/coach_compare.exe`) for an in-
 | Reduce fragmentation | 1,668 | 372 | 4,003 | 17.62 |
 
 Both run-aware methods sold two additional tickets and used twelve more seat segments, while accepting two fewer long trips. The matching totals do not imply equivalent algorithms. Timings vary by machine and run order. These synthetic results cannot establish a universal winner.
+
+## Daily report
+
+Boardings count each traveller once per coach. A connecting passenger boards twice. Revenue is the sum of the confirmed fare on each leg multiplied by party size, assigned to each service's start date. Utilization divides occupied seat segments by all offered seat segments, without weighting distance. Waitlist counts include only requests whose boarding time is still ahead. Queue position counts earlier active requests with overlapping segments on that coach. It is not a guarantee because the entire group must fit.
+
+The capacity preview runs the normal schedule command against a private copy with a no-op save callback. The button to review the change opens a separate confirmation. The real command revalidates the service and processes the queue in a single save. The daily CSV contains service-level aggregates only.

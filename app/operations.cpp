@@ -19,36 +19,6 @@ QLineEdit* codeInput(const QString& value) {
     return edit;
 }
 }
-void Window::dashboard() {
-    header("Operations overview","Local station inventory and ticket management.");
-    auto* stats = row();
-    const auto& d = data();
-    for (const auto& metric : std::vector<std::pair<QString,int>>{
-             {"Stations",int(d.stations.size())},{"Routes",int(d.routes.size())},
-             {"Services",int(d.shifts.size())},{"Orders",int(d.orders.size())}}) {
-        auto* card = panel();
-        auto* layout = column(card,18,8);
-        layout->addWidget(label(metric.first,"muted"));
-        layout->addWidget(label(QString::number(metric.second),"time"));
-        stats->addWidget(card);
-    }
-    body_->addLayout(stats);
-    auto* actions = row();
-    auto* create = button("Add service","primary","newService");
-    auto* route = button("Create route");
-    auto* station = button("Add station");
-    connect(create,&QPushButton::clicked,this,[=]{ editShift(); });
-    connect(route,&QPushButton::clicked,this,[=]{ editRoute(); });
-    connect(station,&QPushButton::clicked,this,[=]{ editStation(); });
-    actions->addWidget(create); actions->addWidget(route); actions->addWidget(station); actions->addStretch();
-    body_->addLayout(actions);
-    if (store_) {
-        auto* path = label("Saved on this device\n"+store_->path(),"muted");
-        path->setWordWrap(true);
-        path->setTextInteractionFlags(Qt::TextSelectableByMouse);
-        body_->addWidget(path);
-    }
-}
 void Window::manageStations() {
     header("Stations","Renaming a station updates all routes that use it.");
     auto* add = button("Add station","primary","newStation");

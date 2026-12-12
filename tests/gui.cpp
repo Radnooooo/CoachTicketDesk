@@ -55,6 +55,22 @@ int main(int argc,char** argv) {
             }
         };
         shot("journeys");
+        click(&w,"navAdmin");
+        get<QSpinBox>(&w,"proposedCapacity")->setValue(5);
+        require(get<QLabel>(&w,"forecast")->text().startsWith("1 promoted, 0") && desk.data().shift(5).capacity==4 &&
+                desk.data().order(8).status==Status::Waiting,"Preview leaves real inventory unchanged");
+        shot("pressure");
+        click(&w,"inspect1");
+        shot("segments");
+        click(&w,"openService");
+        require(get<QTableWidget>(&w,"services")->rowCount()==1,"Inspect a service from overview");
+        click(&w,"navAdmin");
+        get<QDateEdit>(&w,"reportDate")->setDate(today.addDays(80));
+        settle();
+        require(!w.findChild<QPushButton*>("export")->isEnabled(),"No empty exports");
+        get<QDateEdit>(&w,"reportDate")->setDate(today.addDays(1));
+        settle();
+        click(&w,"navSearch");
         w.resize(960,640);
         shot("compact");
         w.resize(1240,824);
@@ -130,6 +146,11 @@ int main(int argc,char** argv) {
         require(dialogOk && desk.data().routes.back().code=="L7","Add route");
         click(&w,"navAdmin");
         shot("dashboard");
+        click(&w,"inspect1");
+        get<QSpinBox>(&w,"proposedCapacity")->setValue(35);
+        acceptDialog();
+        click(&w,"reviewCapacity");
+        require(dialogOk && desk.data().shift(1).capacity==35,"Confirmed capacity preview");
         std::cout<<"PASS  passenger booking, changes, manual seats, refund, standby and administration\n";
     } catch(const std::exception& e) { std::cerr<<"FAIL  "<<e.what()<<'\n'; return 1; }
 }

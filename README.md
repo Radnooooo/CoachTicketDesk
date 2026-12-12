@@ -58,3 +58,9 @@ With the environment variables above set, run `scripts/package-mac.sh` on macOS 
 The application writes to a per-user `data/` directory shown in **Overview**. A [sample network](data/sample/network.json) is compiled into the application. Its times are resolved only when creating a new store. Data is local to one trusted desk. The two navigation sections share the same data and provide no account isolation. Use fictional names.
 
 See the [design notes](docs/design.md) and [test record](docs/tests.md). This is an AI-assisted development implementation. Confirm course permission for Qt, GUI delivery and use of generated work before using it in an assessment.
+
+## Inspect a service
+
+In **Overview**, choose a date and select C101 to compare through availability with the peak load on each segment. For X42, try five seats in the preview. Check the number of promotions before saving a capacity change. **Export CSV** writes anonymous daily totals and per-service segment counts.
+
+![Operational dashboard showing per-segment occupancy and capacity preview](docs/images/segments.png)

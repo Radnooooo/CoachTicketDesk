@@ -18,6 +18,7 @@ Window::Window(Desk& desk, std::function<Minute()> now, Storage* store)
     shell_->addWidget(scroll_,1);
     const auto today = dateOf(now_());
     shiftDay_ = today.addDays(1);
+    reportDay_ = shiftDay_;
     const auto& names = data().stations;
     query_ = {names.size() > 0 ? names[0] : "", names.size() > 1 ? names[1] : "",
               at(shiftDay_),at(shiftDay_.addDays(1)),1,Sort::Earliest};

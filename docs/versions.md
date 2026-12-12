@@ -19,3 +19,11 @@ The repository records AI-assisted implementation and verification. It makes no 
 | Offer seats together, by the window or on the aisle without hiding other available seats | A party of two gets an intact pair when possible. Aisle seats across the central gap do not count as a pair. Groups can still choose seats manually. |
 | Reduce repeated data entry when comparing dates and direct journeys | Select adjacent dates without changing the route or party. Direct-only results exclude connections. |
 | Make small windows and group fares easier to read | The search form wraps before fields overlap. Group prices show the party size. Seat rows show the aisle and occupied places. |
+
+## v3.0.0 • Daily operations
+
+| Requirement raised after v2 | How to verify |
+| --- | --- |
+| Distinguish low network occupancy from a single overloaded segment | Group by service start date, count boardings and occupied seat segments, rank individual services by peak load and inspect a selected coach. |
+| Make standby pressure actionable | Show groups and passengers still waiting. Exclude expired and withdrawn requests. Identify the busiest segment and suggest reviewing capacity when demand is unmet. |
+| Share aggregate results without passenger details | Export the selected day as a CSV and verify counts after sales, refunds and promotions. No passenger identifier or name is exported. |

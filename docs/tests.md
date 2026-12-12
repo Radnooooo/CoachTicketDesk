@@ -37,3 +37,9 @@ Test source files cover multiple assertions per case. The table groups related c
 ## v2 regression checks
 
 The core suite passed 42 checks. With seats 1 and 4 occupied, an adjacent pair was expected at 5 and 6 and selected there. A window request returned 5 and 8. An aisle request returned 2 and 3. The four-person recommendation occupied a whole row. Seven free seats yielded seven selections and an eight-person request yielded none. In the GUI, moving one day forward and back preserved the route, the direct-only filter returned three options and choosing aisle seats checked 2 and 3. The 960 × 640 search view wrapped into two rows.
+
+## v3 regression checks
+
+For a two-seat service with a different occupied seat on each of two segments, the report correctly showed peak occupancy of 1, through availability of 0 and £9 in fares. After withdrawal, refund and automatic promotion, the confirmed fare was £13, three seat segments were occupied and no active groups remained. Empty dates produced 0% utilization. The sample report produced nine rows with no passenger names. The GUI also exercises navigation from a segment chart into the filtered service list.
+
+Previewing five seats on X42 predicted one promotion and zero through seats. The stored capacity remained four and Sam was still waiting. Confirming a separate increase on C101 changed its real capacity from 32 to 35. The core suite passed 48 checks.
