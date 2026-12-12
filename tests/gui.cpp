@@ -58,6 +58,14 @@ int main(int argc,char** argv) {
         w.resize(960,640);
         shot("compact");
         w.resize(1240,824);
+        click(&w,"day2");
+        require(get<QDateEdit>(&w,"date")->date()==today.addDays(2),"Move forward a day");
+        click(&w,"day0");
+        get<QCheckBox>(&w,"directOnly")->click();
+        settle();
+        require(w.findChildren<QPushButton*>("choose").size()==3,"Direct filter");
+        get<QCheckBox>(&w,"directOnly")->click();
+        settle();
         click(&w,"swap");
         require(get<QComboBox>(&w,"origin")->currentText()=="Aberdeen","Swap origin");
         click(&w,"swap");
@@ -69,6 +77,10 @@ int main(int argc,char** argv) {
         settle();
         click(&w,"choose");
         require(get<QTabWidget>(&w,"coaches")->count()==2,"Cheapest transfer shown");
+        auto* preference=get<QComboBox>(&w,"preference");
+        preference->setCurrentIndex(2); preference->activated(2);
+        require(get<QPushButton>(&w,"seat_0_2")->isChecked() && get<QPushButton>(&w,"seat_0_3")->isChecked(),"Aisle selection");
+        preference->setCurrentIndex(0); preference->activated(0);
         click(&w,"seat_0_8");
         get<QLineEdit>(&w,"passenger")->setText("Taylor Quinn");
         shot("seats");

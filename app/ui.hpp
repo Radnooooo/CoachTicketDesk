@@ -64,6 +64,7 @@ private:
     Trip trip_;
     bool standby_ = false;
     QString passenger_;
+    Preference preference_ = Preference::Together;
     Strategy strategy_ = Strategy::LowFragmentation;
     QDate shiftDay_;
     QString shiftFilter_, orderFilter_;

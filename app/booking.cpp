@@ -33,17 +33,24 @@ void Window::checkout() {
         note->setWordWrap(true);
         v->addWidget(note);
     } else {
+        auto* preference = combo({"Sit together","Window seats","Aisle seats","No preference"});
+        preference->setObjectName("preference");
+        preference->setCurrentIndex(int(preference_));
         auto* mode = combo({"Reduce fragmentation","Best fit","First fit"});
         mode->setCurrentIndex(2-int(strategy_));
-        mode->setMinimumWidth(200);
+        mode->setMinimumWidth(168);
         mode->setAccessibleName("Seat allocation method");
         mode->setObjectName("strategy");
         auto* autoPick = button("Auto-select","secondary","autoPick");
         auto* bar = row();
-        bar->addWidget(mode,1); bar->addWidget(autoPick);
+        bar->addWidget(field("Preference",preference),4);
+        bar->addWidget(field("Allocation",mode),5);
         v->addLayout(bar);
         auto* explanation = label("","muted"); explanation->setWordWrap(true);
-        v->addWidget(explanation);
+        auto* advise = row();
+        advise->addWidget(explanation,1);
+        advise->addWidget(autoPick);
+        v->addLayout(advise);
         auto* tabs = new QTabWidget;
         tabs->setObjectName("coaches");
         tabs->setDocumentMode(true);
@@ -70,7 +77,9 @@ void Window::checkout() {
             auto* grid = new QGridLayout;
             grid->setHorizontalSpacing(9);
             grid->setVerticalSpacing(7);
-            grid->setColumnMinimumWidth(2,24);
+            grid->setColumnMinimumWidth(2,30);
+            for (int j=0; j*4<service.capacity; ++j)
+                grid->addWidget(label(QString::number(j+1),"muted"),j,2,Qt::AlignCenter);
             seats->addLayout(grid);
             seats->setAlignment(grid,Qt::AlignHCenter);
             seats->addStretch();
@@ -108,6 +117,7 @@ void Window::checkout() {
             }
         }
         auto recommend = [=]{
+            preference_ = Preference(preference->currentIndex());
             strategy_ = Strategy(2-mode->currentIndex());
             explanation->setText(QStringList{
                 "Keeps longer stretches free for future passengers.",
@@ -115,8 +125,7 @@ void Window::checkout() {
                 "Selects the lowest available seat numbers."}.at(mode->currentIndex()));
             for (int i = 0; i<int(trip_.size()); ++i) {
                 auto& l = trip_[i];
-                auto free = available(data(),l,strategy_);
-                free.resize(std::min(free.size(),size_t(query_.party)));
+                auto free = recommendSeats(data(),l,query_.party,strategy_,preference_);
                 l.seats = free;
                 for (int n=1; n<=data().shift(l.shift).capacity; ++n) {
                     auto* seat = tabs->findChild<QPushButton*>(QString("seat_%1_%2").arg(i).arg(n));
@@ -128,6 +137,7 @@ void Window::checkout() {
         };
         connect(autoPick,&QPushButton::clicked,this,recommend);
         connect(mode,&QComboBox::activated,this,recommend);
+        connect(preference,&QComboBox::activated,this,recommend);
         recommend();
     }
     auto* total = row();

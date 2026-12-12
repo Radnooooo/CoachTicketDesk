@@ -1,13 +1,35 @@
 #include "ui.hpp"
 #include <QTextDocument>
 #include <algorithm>
+#include <QCheckBox>
+#include <QResizeEvent>
 
 namespace ui {
+namespace {
+class SearchForm final : public QFrame {
+public:
+    QBoxLayout* fields;
+    SearchForm() {
+        setObjectName("panel");
+        fields = new QBoxLayout(QBoxLayout::TopToBottom,this);
+        fields->setContentsMargins(16,16,16,16);
+        fields->setSpacing(12);
+    }
+    QSize minimumSizeHint() const override {
+        auto hint = QFrame::minimumSizeHint();
+        hint.setWidth(500);
+        return hint;
+    }
+    void resizeEvent(QResizeEvent* event) override {
+        QFrame::resizeEvent(event);
+        fields->setDirection(width()<875 ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
+    }
+};
+}
 void Window::searchPage() {
     header("Find a journey","Compare direct coaches and connections across Scotland.");
-    auto* form = panel();
-    auto* v = column(form,16,10);
-    auto* fields = row(nullptr,0,7);
+    auto* form = new SearchForm;
+    auto* fields = row(nullptr,0,9);
     auto* from = combo(stations(data()),qs(query_.from));
     auto* to = combo(stations(data()),qs(query_.to));
     from->setObjectName("origin"); to->setObjectName("destination");
@@ -25,6 +47,8 @@ void Window::searchPage() {
     fields->addWidget(field("From",from),5);
     fields->addWidget(swap,0,Qt::AlignBottom);
     fields->addWidget(field("To",to),5);
+    form->fields->addLayout(fields,5);
+    fields = row(nullptr,0,10);
     auto* date = new QDateEdit(dateOf(query_.earliest));
     date->setCalendarPopup(true);
     date->setDisplayFormat("dd MMM yyyy");
@@ -43,29 +67,48 @@ void Window::searchPage() {
     find->setIcon(icon("search","#ffffff"));
     find->setMinimumHeight(40);
     fields->addWidget(find,0,Qt::AlignBottom);
-    v->addLayout(fields);
+    form->fields->addLayout(fields,6);
     body_->addWidget(form);
     auto* sort = combo({"Earliest arrival","Lowest price","Fewest changes"});
     sort->setCurrentIndex(int(query_.sort));
     sort->setMinimumWidth(157);
     sort->setObjectName("sort");
     sort->setAccessibleName("Sort journeys");
+    auto* direct = new QCheckBox("Direct only");
+    direct->setChecked(query_.directOnly);
+    direct->setObjectName("directOnly");
     auto update = [=]{
         if (from->currentText()==to->currentText()) {
             notifyError(Error("Choose a different destination.")); return;
         }
         query_ = {str(from->currentText()),str(to->currentText()),at(date->date(),time->time()),
-                  at(date->date().addDays(1)),count->value(),Sort(sort->currentIndex())};
+                  at(date->date().addDays(1)),count->value(),Sort(sort->currentIndex()),direct->isChecked()};
         showPage(Page::Search);
     };
     connect(find,&QPushButton::clicked,this,update);
     connect(sort,&QComboBox::activated,this,update);
+    auto* dates = row(nullptr,0,8);
+    const auto selectedDate = dateOf(query_.earliest);
+    const auto firstDate = std::max(dateOf(now_()),selectedDate.addDays(-1));
+    for (int d=0; d<3; ++d) {
+        const auto pick = firstDate.addDays(d);
+        const auto text = QLocale(QLocale::English).toString(pick,"ddd d MMM");
+        auto* shortcut = button(text,pick==selectedDate?"dateOn":"dateOff","day"+QString::number(d));
+        shortcut->setAccessibleName("Depart "+text);
+        connect(shortcut,&QPushButton::clicked,this,[=]{ date->setDate(pick); update(); });
+        dates->addWidget(shortcut);
+    }
+    dates->addStretch();
+    dates->addWidget(direct);
+    connect(direct,&QCheckBox::clicked,this,update);
+    body_->addLayout(dates);
     Results results;
     try { results = search(data(),query_,now_()); }
     catch(const Error& e) { auto* l = label(e.what(),"error"); body_->addWidget(l); delete sort; return; }
     auto* options = row();
     options->addWidget(label("Available journeys","heading"));
     options->addWidget(tag(QString::number(results.journeys.size()),"slate"));
+    if (query_.party>1) options->addWidget(label(QString("Total for %1 travellers").arg(query_.party),"muted"));
     options->addStretch();
     options->addWidget(label("Sort by","muted"));
     options->addWidget(sort);
@@ -88,6 +131,19 @@ void Window::searchPage() {
         body_->addWidget(label("Waiting list available","heading"));
         for (const auto& trip : results.standby) body_->addWidget(resultCard(trip,true));
     }
+    // A pending edit must never buy a stale result from the previous search.
+    auto dirty = [=] {
+        const bool same = str(from->currentText())==query_.from && str(to->currentText())==query_.to &&
+                          at(date->date(),time->time())==query_.earliest && count->value()==query_.party;
+        for (auto* b : form->parentWidget()->findChildren<QPushButton*>())
+            if (b->objectName()=="choose" || b->objectName()=="wait") b->setEnabled(same);
+        find->setText(same?"Search":"Update");
+    };
+    connect(from,&QComboBox::currentIndexChanged,form,dirty);
+    connect(to,&QComboBox::currentIndexChanged,form,dirty);
+    connect(date,&QDateEdit::dateChanged,form,dirty);
+    connect(time,&QTimeEdit::timeChanged,form,dirty);
+    connect(count,&QSpinBox::valueChanged,form,dirty);
 }
 QWidget* Window::resultCard(Trip trip, bool standby) {
     const auto& s = data();
@@ -157,7 +213,7 @@ QWidget* Window::itinerary(const Trip& trip, bool withSeats) {
         top->addWidget(tag(qs(service.number),"mint"));
         top->addWidget(label(dateText(s.depart(l)),"caption"));
         top->addStretch();
-        if (withSeats && !l.seats.empty()) top->addWidget(label("Seat "+seatsText(l),"strong"));
+        if (withSeats && !l.seats.empty()) top->addWidget(label((l.seats.size()>1?"Seats ":"Seat ")+seatsText(l),"strong"));
         v->addLayout(top);
         for (int i=l.from; i<=l.to; ++i) {
             const bool edge = i==l.from || i==l.to;

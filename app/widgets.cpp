@@ -175,6 +175,9 @@ QString theme() {
     QPushButton { border: 1px solid #cadaDA; background: #fff; color: #18534f; padding: 0 14px;
                   font-size: 14px; font-weight: 600; border-radius: 8px; }
     QPushButton:hover { background: #edf8f4; border-color: #73b2a5; }
+    QPushButton[kind="dateOff"] { background: transparent; border-color: #d5e0e1; color: #536d6d; font-size: 13px; }
+    QPushButton[kind="dateOff"]:hover { background: #fdfefe; }
+    QPushButton[kind="dateOn"] { background: #d5f0e6; border-color: #81c4b2; color: #045c51; font-size: 13px; }
     QPushButton[kind="primary"] { background: #087868; color: white; border: 1px solid #087868; }
     QPushButton[kind="primary"]:hover { background: #056556; }
     QPushButton[kind="danger"] { color: #a23728; border-color: #efcbc5; }
