@@ -1,0 +1,106 @@
+#include "desk.hpp"
+#include <iostream>
+#include <stdexcept>
+#include <utility>
+
+using namespace coach;
+namespace {
+constexpr Minute now = 30000000;
+State fixture() {
+    return {{"A","B","C","D"},
+            {{"R1", {{"A",0,0,0},{"B",50,55,500},{"C",100,100,900}}},
+             {"R2", {{"B",0,0,0},{"C",40,45,200},{"D",80,80,650}}}},
+            {{1,"C1","R1",now+10,2},{2,"C2","R2",now+80,1},{3,"C3","R2",now+79,8}}, {}};
+}
+int checks = 0;
+void ok(bool pass, const char* test) {
+    if (!pass) throw std::runtime_error(test);
+    std::cout << "PASS  " << test << '\n';
+    ++checks;
+}
+template<class Fn>
+void rejects(Fn f, const char* test) {
+    try { f(); } catch (const Error&) { ok(true, test); return; }
+    ok(false, test);
+}
+void sales() {
+    auto ignore = [](const State&){};
+    Desk shop(fixture(),ignore);
+    const Leg ab{1,0,1,{1}}, bc{1,1,2,{1}}, ac{1,0,2,{}};
+    shop.buy({ab},1,"Ada",now);
+    shop.buy({bc},1,"Bert",now);
+    ok(available(shop.data(),ac) == std::vector<int>{2}, "reuse one seat across a stop");
+    rejects([&]{shop.buy({ab},1,"Cora",now);}, "reject overlapping seat");
+    rejects([&]{shop.buy({{1,0,1,{2,2}}},2,"Cora",now);}, "no duplicate seats");
+    rejects([&]{shop.buy({ac},1,"",now);}, "reject empty passenger");
+    rejects([&]{shop.buy({ac},0,"E",now);}, "no empty group");
+    rejects([&]{shop.buy({{1,2,1,{}}},1,"A",now);}, "reject reversed segment");
+    rejects([&]{shop.buy({ac},1,"A",now+10);}, "no sale at departure");
+    rejects([&]{shop.refund(1,now+10);}, "no refund at departure");
+    ok(statusText(shop.data().shift(1),now+11) == "This shift has departed", "exact departure message");
+    rejects([&]{shop.join(ac,1,"Amy",now);}, "no standby with inventory");
+    int sold = shop.buy({ac},1,"Jane",now);
+    int wait = shop.join(ac,1,"Sam",now);
+    rejects([&]{shop.join(ac,1,"SAM",now);}, "duplicate standby");
+    int later = shop.join(ac,1,"Jo",now);
+    shop.refund(1,now);
+    ok(shop.data().order(wait).status == Status::Waiting, "partial release cannot seat a through passenger");
+    ok(shop.refund(sold,now) == std::vector<int>{wait}, "first eligible passenger promoted");
+    ok(shop.data().order(wait).promoted && shop.data().order(later).status == Status::Waiting, "promotion provenance");
+    shop.withdraw(later,now);
+    rejects([&]{shop.refund(sold,now);}, "reject repeat refund");
+    ok(shop.refund(wait,now).empty(), "withdrawn requests stay withdrawn");
+    shop.buy({{1,1,2,{}}},1,"Ali",now+11);
+    ok(booked(shop.data(),1,1) == 2, "intermediate stop still open");
+}
+void planning() {
+    Desk shop(fixture(),[](const State&){});
+    Query q{"A","C",now,now+60,1};
+    const auto r = search(shop.data(),q,now);
+    ok(r.journeys.size() == 2 && r.journeys.front().size() == 1, "20-minute transfer accepted, 19-minute rejected");
+    q.sort = Sort::Cheapest;
+    const auto cheapest = search(shop.data(),q,now).journeys.at(0);
+    ok(cheapest.size() == 2 && shop.data().fare(cheapest) == 700, "minimum fare for connections");
+    q.sort = Sort::FewestChanges;
+    ok(search(shop.data(),q,now).journeys.at(0).size() == 1, "direct first by fewest changes");
+    shop.buy({cheapest.back()},1,"Jo",now);
+    rejects([&]{shop.buy(cheapest,1,"Sam",now);}, "sold-out connection fails as a unit");
+    ok(booked(shop.data(),1,0) == 0 && shop.data().orders.size() == 1, "no partial order");
+    ok(search(shop.data(),q,now).journeys.size() == 1, "full connection hidden");
+    shop.refund(1,now);
+    int id = shop.buy(cheapest,1,"Sam",now);
+    ok(booked(shop.data(),1,0)==1 && booked(shop.data(),2,0)==1, "reserve both legs");
+    shop.refund(id,now);
+    ok(booked(shop.data(),1,0)==0 && booked(shop.data(),2,0)==0, "refund both legs");
+    shop.buy({{1,0,1,{2}}},1,"Test",now);
+    const Leg tail{1,1,2,{}};
+    ok(available(shop.data(),tail,Strategy::FirstFit).front()==1 &&
+       available(shop.data(),tail,Strategy::BestFit).front()==2 &&
+       available(shop.data(),tail,Strategy::LowFragmentation).front()==2, "preserve a long free seat run");
+}
+void administration() {
+    bool fail = false;
+    Desk shop(fixture(),[&](const State&){ if(fail) throw Error("disk full"); });
+    rejects([&]{shop.station("a");}, "unique station names");
+    shop.station("北京","B");
+    ok(shop.data().stops(1)[1].station == "北京" && shop.data().stops(2)[0].station == "北京", "rename station in all routes");
+    rejects([&]{shop.schedule({0,"C1","R1",now+20,4},now);}, "duplicate service number on a date");
+    rejects([&]{shop.schedule({0,"C4","R1",now+20,81},now);}, "capacity limit");
+    rejects([&]{shop.schedule({0,"C4","R1",now,1},now);}, "no past departure");
+    const int id = shop.schedule({0,"C1","R1",now+day,1},now);
+    shop.buy({{id,0,2,{}}},1,"J",now);
+    int waiting = shop.join({id,0,2,{}},1,"K",now);
+    shop.schedule({id,"C1","R1",now+day,2},now);
+    ok(shop.data().order(waiting).promoted, "capacity increase processes queue");
+    rejects([&]{shop.schedule({id,"C1","R1",now+day,1},now);}, "do not displace sold seats");
+    fail = true;
+    rejects([&]{shop.refund(waiting,now);}, "report storage failure");
+    ok(shop.data().order(waiting).status == Status::Confirmed, "rollback on failed save");
+}
+} // namespace
+int main() {
+    try {
+        sales(); planning(); administration();
+        std::cout << checks << " checks passed\n";
+    } catch (const std::exception& e) { std::cerr << "FAIL  " << e.what() << '\n'; return 1; }
+}
