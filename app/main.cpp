@@ -11,7 +11,7 @@ int main(int argc, char** argv) {
     QApplication::setApplicationName("CoachTicketDesk");
     QApplication::setOrganizationName("Coach");
     app.setStyleSheet(ui::theme());
-    QApplication::setWindowIcon(ui::icon("bus","#087868"));
+    QApplication::setWindowIcon(QIcon(":/resources/coach.png"));
     const bool smoke = app.arguments().contains("--smoke");
     try {
         std::unique_ptr<QTemporaryDir> temp;
