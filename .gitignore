@@ -1,0 +1,17 @@
+/build*/
+cmake-build-*/
+*.o
+*.obj
+*.exe
+*.dSYM/
+*.pdb
+*.user
+.DS_Store
+.vscode/
+.idea/
+.env*
+/data/*
+!/data/README.md
+!/data/sample/
+/out/
+/.cache/
