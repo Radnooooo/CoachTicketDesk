@@ -1,0 +1,425 @@
+{
+  "schema": 1,
+  "stations": [
+    "Edinburgh",
+    "Aberdeen",
+    "Dundee",
+    "Perth",
+    "Glasgow",
+    "Inverness",
+    "Stirling",
+    "Kirkcaldy",
+    "Stonehaven"
+  ],
+  "routes": [
+    {
+      "code": "COAST",
+      "stops": [
+        {
+          "station": "Edinburgh",
+          "arrival": 0,
+          "departure": 0,
+          "fare": 0
+        },
+        {
+          "station": "Kirkcaldy",
+          "arrival": 42,
+          "departure": 47,
+          "fare": 520
+        },
+        {
+          "station": "Dundee",
+          "arrival": 97,
+          "departure": 105,
+          "fare": 1100
+        },
+        {
+          "station": "Stonehaven",
+          "arrival": 166,
+          "departure": 170,
+          "fare": 1780
+        },
+        {
+          "station": "Aberdeen",
+          "arrival": 198,
+          "departure": 198,
+          "fare": 2150
+        }
+      ]
+    },
+    {
+      "code": "EXPRESS",
+      "stops": [
+        {
+          "station": "Edinburgh",
+          "arrival": 0,
+          "departure": 0,
+          "fare": 0
+        },
+        {
+          "station": "Aberdeen",
+          "arrival": 165,
+          "departure": 165,
+          "fare": 2600
+        }
+      ]
+    },
+    {
+      "code": "TAY",
+      "stops": [
+        {
+          "station": "Edinburgh",
+          "arrival": 0,
+          "departure": 0,
+          "fare": 0
+        },
+        {
+          "station": "Perth",
+          "arrival": 69,
+          "departure": 74,
+          "fare": 650
+        },
+        {
+          "station": "Dundee",
+          "arrival": 100,
+          "departure": 100,
+          "fare": 850
+        }
+      ]
+    },
+    {
+      "code": "NORTH",
+      "stops": [
+        {
+          "station": "Dundee",
+          "arrival": 0,
+          "departure": 0,
+          "fare": 0
+        },
+        {
+          "station": "Aberdeen",
+          "arrival": 94,
+          "departure": 99,
+          "fare": 950
+        },
+        {
+          "station": "Inverness",
+          "arrival": 235,
+          "departure": 235,
+          "fare": 2400
+        }
+      ]
+    },
+    {
+      "code": "WEST",
+      "stops": [
+        {
+          "station": "Glasgow",
+          "arrival": 0,
+          "departure": 0,
+          "fare": 0
+        },
+        {
+          "station": "Stirling",
+          "arrival": 49,
+          "departure": 54,
+          "fare": 600
+        },
+        {
+          "station": "Perth",
+          "arrival": 99,
+          "departure": 105,
+          "fare": 1100
+        },
+        {
+          "station": "Inverness",
+          "arrival": 240,
+          "departure": 240,
+          "fare": 2200
+        }
+      ]
+    },
+    {
+      "code": "RETURN",
+      "stops": [
+        {
+          "station": "Aberdeen",
+          "arrival": 0,
+          "departure": 0,
+          "fare": 0
+        },
+        {
+          "station": "Dundee",
+          "arrival": 90,
+          "departure": 95,
+          "fare": 950
+        },
+        {
+          "station": "Edinburgh",
+          "arrival": 193,
+          "departure": 193,
+          "fare": 2000
+        }
+      ]
+    },
+    {
+      "code": "LINK",
+      "stops": [
+        {
+          "station": "Glasgow",
+          "arrival": 0,
+          "departure": 0,
+          "fare": 0
+        },
+        {
+          "station": "Edinburgh",
+          "arrival": 75,
+          "departure": 75,
+          "fare": 700
+        }
+      ]
+    }
+  ],
+  "shifts": [
+    {
+      "id": 1,
+      "number": "C101",
+      "route": "COAST",
+      "start": 480,
+      "capacity": 32
+    },
+    {
+      "id": 2,
+      "number": "X20",
+      "route": "EXPRESS",
+      "start": 545,
+      "capacity": 24
+    },
+    {
+      "id": 3,
+      "number": "T14",
+      "route": "TAY",
+      "start": 560,
+      "capacity": 20
+    },
+    {
+      "id": 4,
+      "number": "N25",
+      "route": "NORTH",
+      "start": 695,
+      "capacity": 24
+    },
+    {
+      "id": 5,
+      "number": "X42",
+      "route": "EXPRESS",
+      "start": 820,
+      "capacity": 4
+    },
+    {
+      "id": 6,
+      "number": "C103",
+      "route": "COAST",
+      "start": 980,
+      "capacity": 32
+    },
+    {
+      "id": 7,
+      "number": "S11",
+      "route": "WEST",
+      "start": 565,
+      "capacity": 28
+    },
+    {
+      "id": 8,
+      "number": "R80",
+      "route": "RETURN",
+      "start": 900,
+      "capacity": 32
+    },
+    {
+      "id": 9,
+      "number": "G12",
+      "route": "LINK",
+      "start": 360,
+      "capacity": 24
+    }
+  ],
+  "orders": [
+    {
+      "id": 1,
+      "name": "Rowan",
+      "party": 2,
+      "created": -800,
+      "trip": [
+        {
+          "shift": 1,
+          "from": 0,
+          "to": 2,
+          "seats": [
+            3,
+            4
+          ]
+        }
+      ],
+      "status": "confirmed",
+      "promoted": false
+    },
+    {
+      "id": 2,
+      "name": "Avery",
+      "party": 3,
+      "created": -799,
+      "trip": [
+        {
+          "shift": 1,
+          "from": 2,
+          "to": 4,
+          "seats": [
+            4,
+            5,
+            6
+          ]
+        }
+      ],
+      "status": "confirmed",
+      "promoted": false
+    },
+    {
+      "id": 3,
+      "name": "Iona",
+      "party": 4,
+      "created": -798,
+      "trip": [
+        {
+          "shift": 1,
+          "from": 0,
+          "to": 4,
+          "seats": [
+            9,
+            10,
+            11,
+            12
+          ]
+        }
+      ],
+      "status": "confirmed",
+      "promoted": false
+    },
+    {
+      "id": 4,
+      "name": "Jules",
+      "party": 5,
+      "created": -797,
+      "trip": [
+        {
+          "shift": 2,
+          "from": 0,
+          "to": 1,
+          "seats": [
+            1,
+            2,
+            5,
+            6,
+            7
+          ]
+        }
+      ],
+      "status": "confirmed",
+      "promoted": false
+    },
+    {
+      "id": 5,
+      "name": "Morgan",
+      "party": 2,
+      "created": -796,
+      "trip": [
+        {
+          "shift": 3,
+          "from": 0,
+          "to": 2,
+          "seats": [
+            15,
+            16
+          ]
+        }
+      ],
+      "status": "confirmed",
+      "promoted": false
+    },
+    {
+      "id": 6,
+      "name": "Casey",
+      "party": 1,
+      "created": -795,
+      "trip": [
+        {
+          "shift": 4,
+          "from": 0,
+          "to": 1,
+          "seats": [
+            1
+          ]
+        }
+      ],
+      "status": "confirmed",
+      "promoted": false
+    },
+    {
+      "id": 7,
+      "name": "Alex",
+      "party": 4,
+      "created": -794,
+      "trip": [
+        {
+          "shift": 5,
+          "from": 0,
+          "to": 1,
+          "seats": [
+            1,
+            2,
+            3,
+            4
+          ]
+        }
+      ],
+      "status": "confirmed",
+      "promoted": false
+    },
+    {
+      "id": 8,
+      "name": "Sam",
+      "party": 1,
+      "created": -793,
+      "trip": [
+        {
+          "shift": 5,
+          "from": 0,
+          "to": 1,
+          "seats": []
+        }
+      ],
+      "status": "waiting",
+      "promoted": false
+    },
+    {
+      "id": 9,
+      "name": "Logan",
+      "party": 2,
+      "created": -792,
+      "trip": [
+        {
+          "shift": 6,
+          "from": 2,
+          "to": 4,
+          "seats": [
+            7,
+            8
+          ]
+        }
+      ],
+      "status": "confirmed",
+      "promoted": false
+    }
+  ]
+}
