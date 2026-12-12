@@ -16,6 +16,7 @@
 #include <QSpinBox>
 #include <QTableWidget>
 #include <QVBoxLayout>
+#include <QTimer>
 #include <functional>
 
 namespace ui {
@@ -57,6 +58,7 @@ private:
     Desk& desk_;
     std::function<Minute()> now_;
     Storage* store_;
+    QTimer clock_;
     Page page_ = Page::Search;
     QVBoxLayout* body_ = nullptr;
     QWidget* side_ = nullptr;
@@ -73,6 +75,7 @@ private:
     QString shiftFilter_, orderFilter_;
     bool unresolvedOnly_ = false;
     const State& data() const { return desk_.data(); }
+    void onDeparture(QWidget* scope, Minute when, Action expire);
     void nav();
     void header(const QString& title, const QString& subtitle);
     void searchPage();

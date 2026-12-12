@@ -189,6 +189,25 @@ int main(int argc,char** argv) {
         require(dialogOk && desk.data().order(4).status==Status::Rebooked &&
                 desk.data().order(desk.data().order(4).replacement).party==5,"Confirmed replacement");
         shot("rebooked");
+        Minute clock = at(today.addDays(1),QTime(7,59));
+        Window timed(desk,[&]{return clock;});
+        timed.show();
+        settle();
+        click(&timed,"day0");
+        click(&timed,"choose");
+        get<QLineEdit>(&timed,"passenger")->setText("Unsaved name");
+        clock+=1;
+        QMetaObject::invokeMethod(timed.findChild<QTimer*>("stationClock"),"timeout",Qt::DirectConnection);
+        require(!timed.findChild<QPushButton*>("confirmBooking")->isEnabled() &&
+                get<QLineEdit>(&timed,"passenger")->text()=="Unsaved name","Expire checkout in place");
+        click(&timed,"navShifts");
+        get<QDateEdit>(&timed,"serviceDate")->setDate(today.addDays(1));
+        clock+=61;
+        QMetaObject::invokeMethod(timed.findChild<QTimer*>("stationClock"),"timeout",Qt::DirectConnection);
+        const auto* grid=get<QTableWidget>(&timed,"services");
+        const auto cell=grid->findItems("K515",Qt::MatchExactly);
+        require(!cell.isEmpty() && grid->item(cell.front()->row(),6)->text()=="This shift has departed",
+                "Update open service table at departure");
         std::cout<<"PASS  passenger booking, changes, manual seats, refund, standby and administration\n";
     } catch(const std::exception& e) { std::cerr<<"FAIL  "<<e.what()<<'\n'; return 1; }
 }

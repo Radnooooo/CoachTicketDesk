@@ -190,6 +190,20 @@ void Window::shifts() {
             t->setCellWidget(i,7,control(edit));
         }
     };
+    connect(&clock_,&QTimer::timeout,t,[=,last=now_()]() mutable {
+        const auto now=now_();
+        if (now==last) return;
+        last=now;
+        for (int i=0; i<t->rowCount(); ++i) {
+            const int id=t->item(i,0)->data(Qt::UserRole).toInt();
+            const auto& shift=data().shift(id);
+            if (shift.start<=now && !shift.cancelled) {
+                t->item(i,6)->setText(qs(statusText(shift,now)));
+                t->cellWidget(i,7)->setDisabled(true);
+                if (selected()==id) cancel->setEnabled(false);
+            }
+        }
+    });
     connect(date,&QDateEdit::dateChanged,t,update);
     connect(all,&QCheckBox::toggled,t,update);
     connect(find,&QPushButton::clicked,t,update);

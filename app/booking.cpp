@@ -151,6 +151,11 @@ void Window::checkout() {
     summary->addWidget(done);
     auto* error = label({},"error"); error->setWordWrap(true); error->hide();
     summary->addWidget(error);
+    onDeparture(done,data().depart(trip_.front()),[=]{
+        done->setEnabled(false);
+        error->setText("This shift has departed");
+        error->show();
+    });
     connect(done,&QPushButton::clicked,this,[=]{
         try {
             const auto lead = name->text().trimmed();
@@ -219,7 +224,13 @@ void Window::orders(bool queue, bool admin) {
         QString state = QStringList{"Confirmed","Waiting","Refunded","Withdrawn","Service cancelled","Rebooked","Queue closed"}.at(int(o.status));
         if (active && !future) state = queue?"Expired":"Departed";
         if (o.promoted) head->addWidget(tag("From waiting list","mint"));
-        head->addWidget(tag(state,o.status==Status::Disrupted?"amber":active && future ? (queue?"amber":"mint") : "slate"));
+        auto* status = tag(state,o.status==Status::Disrupted?"amber":active && future ? (queue?"amber":"mint") : "slate");
+        head->addWidget(status);
+        if (active && future) onDeparture(card,data().depart(leg),[=]{
+            status->setText(queue?"Expired":"Departed");
+            for (auto* b : card->findChildren<QPushButton*>()) b->setDisabled(true);
+            for (auto* l : card->findChildren<QLabel*>()) if (l->property("positionLabel").toBool()) l->hide();
+        });
         head->addWidget(label(money(data().fare(o.trip)*o.party),"price"));
         v->addLayout(head);
         if (o.status==Status::Disrupted) {
@@ -235,7 +246,9 @@ void Window::orders(bool queue, bool admin) {
         actions->addStretch();
         if (queue && active && future) {
             const auto ahead = queuePosition(data(),o,now_())-1;
-            actions->addWidget(tag(ahead==0?"First in line":QString("%1 earlier overlapping requests").arg(ahead),"amber"));
+            auto* rank = tag(ahead==0?"First in line":QString("%1 earlier overlapping requests").arg(ahead),"amber");
+            rank->setProperty("positionLabel",true);
+            actions->addWidget(rank);
         }
         if (o.status==Status::Confirmed && future) {
             auto* pdf = button("Save ticket PDF","secondary","saveTicket");

@@ -22,7 +22,16 @@ Window::Window(Desk& desk, std::function<Minute()> now, Storage* store)
     const auto& names = data().stations;
     query_ = {names.size() > 0 ? names[0] : "", names.size() > 1 ? names[1] : "",
               at(shiftDay_),at(shiftDay_.addDays(1)),1,Sort::Earliest};
+    clock_.setObjectName("stationClock");
+    clock_.setParent(this);
+    clock_.start(1000);
     showPage(Page::Search);
+}
+void Window::onDeparture(QWidget* scope, Minute when, Action expire) {
+    // Refresh the affected controls in place. Rebuilding the page would erase user input.
+    connect(&clock_,&QTimer::timeout,scope,[this,when,expire=std::move(expire),expired=false]() mutable {
+        if (!expired && now_()>=when) { expired=true; expire(); }
+    });
 }
 void Window::nav() {
     if (side_) { shell_->removeWidget(side_); side_->hide(); side_->deleteLater(); }

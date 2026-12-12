@@ -136,7 +136,7 @@ void Window::searchPage() {
         const bool same = str(from->currentText())==query_.from && str(to->currentText())==query_.to &&
                           at(date->date(),time->time())==query_.earliest && count->value()==query_.party;
         for (auto* b : form->parentWidget()->findChildren<QPushButton*>())
-            if (b->objectName()=="choose" || b->objectName()=="wait") b->setEnabled(same);
+            if (b->objectName()=="choose" || b->objectName()=="wait") b->setEnabled(same && !b->property("departed").toBool());
         find->setText(same?"Search":"Update");
     };
     connect(from,&QComboBox::currentIndexChanged,form,dirty);
@@ -194,7 +194,13 @@ QWidget* Window::resultCard(Trip trip, bool standby) {
     auto* choose = button(standby ? "Join list" : "Select",standby?"secondary":"primary",standby?"wait":"choose");
     choose->setMinimumSize(95,39);
     choose->setAccessibleName(choose->text()+" "+codes.join(" and "));
+    onDeparture(choose,a,[=]{
+        choose->setProperty("departed",true);
+        choose->setText("Departed");
+        choose->setEnabled(false);
+    });
     connect(choose,&QPushButton::clicked,this,[=]{
+        if (now_()>=a) { showPage(Page::Search); return; }
         trip_ = trip; standby_ = standby; showPage(Page::Seats);
     });
     h->addWidget(choose);
