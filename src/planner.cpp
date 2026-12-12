@@ -1,0 +1,105 @@
+#include "desk.hpp"
+#include <algorithm>
+#include <map>
+#include <tuple>
+
+namespace coach {
+bool overlaps(const Leg& a, const Leg& b) {
+    return a.shift == b.shift && a.from < b.to && b.from < a.to;
+}
+
+int booked(const State& state, int shiftId, int segment) {
+    int count = 0;
+    for (const auto& order : state.orders) {
+        if (order.status != Status::Confirmed) continue;
+        for (const auto& l : order.trip)
+            if (l.shift == shiftId && l.from <= segment && l.to > segment)
+                count += order.party;
+    }
+    return count;
+}
+
+std::string statusText(const Shift& s, Minute now) {
+    return s.start <= now ? "This shift has departed" : "Scheduled";
+}
+
+std::vector<int> available(const State& state, const Leg& request, Strategy strategy) {
+    const int end = int(state.stops(request.shift).size()) - 1;
+    require(request.from >= 0 && request.from < request.to && request.to <= end, "Invalid journey segment.");
+    const int capacity = state.shift(request.shift).capacity;
+    // Bound each seat's free run by the nearest assigned segments on either side.
+    std::vector<int> left(capacity + 1), right(capacity + 1, end);
+    std::vector<bool> taken(capacity + 1);
+    for (const auto& order : state.orders) {
+        if (order.status != Status::Confirmed) continue;
+        for (const auto& other : order.trip) {
+            if (other.shift != request.shift) continue;
+            for (int seat : other.seats) {
+                if (overlaps(other, request)) taken[seat] = true;
+                else if (other.to <= request.from) left[seat] = std::max(left[seat], other.to);
+                else right[seat] = std::min(right[seat], other.from);
+            }
+        }
+    }
+    std::vector<int> seats;
+    for (int i = 1; i <= capacity; ++i) if (!taken[i]) seats.push_back(i);
+    if (strategy == Strategy::FirstFit) return seats;
+    auto score = [&](int seat) {
+        const int before = request.from - left[seat], after = right[seat] - request.to;
+        // Prefer to leave one continuous interval, then preserve long free runs.
+        const int pieces = strategy == Strategy::LowFragmentation ? (before > 0) + (after > 0) : 0;
+        return std::make_tuple(pieces, before + after, seat);
+    };
+    std::sort(seats.begin(), seats.end(), [&](int a, int b){ return score(a) < score(b); });
+    return seats;
+}
+
+Results search(const State& s, const Query& q, Minute now) {
+    require(q.from != q.to, "Choose a different destination.");
+    require(q.earliest < q.until, "Choose a valid departure window.");
+    require(q.party >= 1 && q.party <= maxParty, "Choose between 1 and 8 passengers.");
+    for (const auto& station : {q.from, q.to})
+        require(std::find(s.stations.begin(), s.stations.end(), station) != s.stations.end(),
+                "Choose a station from the list.");
+    std::vector<Leg> first;
+    std::map<std::string, Trip> finalLegs;
+    Results results;
+    for (const auto& service : s.shifts) {
+        if (service.capacity < q.party) continue;
+        const auto& stops = s.stops(service.id);
+        for (int i = 0; i + 1 < int(stops.size()); ++i) {
+            const auto time = service.start + stops[i].departure;
+            if (time <= now || time < q.earliest) continue;
+            for (int j = i + 1; j < int(stops.size()); ++j) {
+                const bool start = stops[i].station == q.from && time < q.until;
+                const bool finish = stops[j].station == q.to;
+                if (!start && !finish) continue;
+                const Leg leg{service.id, i, j, {}};
+                const bool fits = int(available(s, leg).size()) >= q.party;
+                if (start && finish) {
+                    (fits ? results.journeys : results.standby).push_back({leg});
+                } else if (fits && start) first.push_back(leg);
+                else if (fits) finalLegs[stops[i].station].push_back(leg);
+            }
+        }
+    }
+    for (const auto& a : first) {
+        const auto& station = s.stops(a.shift)[a.to].station;
+        for (const auto& b : finalLegs[station]) {
+            const Minute gap = s.depart(b) - s.arrive(a);
+            if (a.shift != b.shift && gap >= minChange && gap <= maxChange)
+                results.journeys.push_back({a,b});
+        }
+    }
+    auto rank = [&](const Trip& t) {
+        const auto arrival = s.arrive(t.back());
+        const Minute primary = q.sort == Sort::Cheapest ? s.fare(t) :
+                               q.sort == Sort::FewestChanges ? Minute(t.size()) : arrival;
+        return std::make_tuple(primary, arrival, t.size(), s.fare(t), s.depart(t.front()));
+    };
+    auto compare = [&](const Trip& a, const Trip& b){ return rank(a) < rank(b); };
+    std::stable_sort(results.journeys.begin(), results.journeys.end(), compare);
+    std::stable_sort(results.standby.begin(), results.standby.end(), compare);
+    return results;
+}
+} // namespace coach
