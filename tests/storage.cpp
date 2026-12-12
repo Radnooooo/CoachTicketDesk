@@ -35,6 +35,13 @@ int main(int argc, char** argv) {
             QFile csv(QDir(dir).filePath(file));
             require(csv.open(QIODevice::ReadOnly) && csv.readAll().count('\n')>1, "CSV contents");
         }
+        const auto path = temp.filePath("summary.csv");
+        exportReport(reloaded,report(reloaded,at(dayOne.addDays(1)),at(dayOne)),path);
+        QFile summary(path);
+        require(summary.open(QIODevice::ReadOnly),"Export report");
+        const auto text = summary.readAll();
+        require(text.contains("X42") && !text.contains("Alex") && !text.contains("Sam") &&
+                text.count('\n')==10,"Anonymous aggregate export");
         QFile broken(QDir(dir).filePath("desk.json"));
         require(broken.open(QIODevice::WriteOnly | QIODevice::Truncate),"File access");
         broken.write("{invalid}");

@@ -1,5 +1,5 @@
 #pragma once
-#include "desk.hpp"
+#include "analytics.hpp"
 #include <QDate>
 #include <QDir>
 #include <QLockFile>
@@ -14,6 +14,7 @@ inline Minute at(QDate d, QTime t = QTime(0,0)) {
 inline QDate dateOf(Minute m) { return QDate(1970,1,1).addDays(m / day); }
 inline QTime timeOf(Minute m) { return QTime(int(m%day)/60, int(m%60)); }
 Minute clockNow();
+void exportReport(const State&,const DailyReport&,const QString& file);
 State sample(QDate today);
 QByteArray encode(const State& state);
 State decode(const QByteArray& bytes);

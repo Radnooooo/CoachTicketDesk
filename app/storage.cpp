@@ -82,6 +82,21 @@ State parse(const QByteArray& bytes, Minute offset) {
 }
 } // namespace
 
+void exportReport(const State& s, const DailyReport& report, const QString& file) {
+    QString text = "date,service,start,capacity,boardings,peak_occupied,through_seats,waiting_people,waiting_groups,confirmed_pence,segment_occupancy\n";
+    for (const auto& load : report.services) {
+        const auto& service = s.shift(load.shift);
+        QStringList segments;
+        for (int occupied : load.segments) segments << QString::number(occupied);
+        text += QStringList{dateOf(service.start).toString(Qt::ISODate),qs(service.number),
+            timeOf(service.start).toString("HH:mm"),QString::number(service.capacity),
+            QString::number(load.boardings),QString::number(load.peak),QString::number(load.through),
+            QString::number(load.waiting),QString::number(load.groups),QString::number(load.revenue),
+            csv(segments.join(" "))}.join(',') + "\n";
+    }
+    writeFile(file,text.toUtf8());
+}
+
 Minute clockNow() {
     const auto now = QDateTime::currentDateTime();
     return at(now.date(),now.time());

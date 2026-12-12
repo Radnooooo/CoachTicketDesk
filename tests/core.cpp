@@ -1,4 +1,4 @@
-#include "desk.hpp"
+#include "analytics.hpp"
 #include <iostream>
 #include <stdexcept>
 #include <utility>
@@ -96,6 +96,25 @@ void groups() {
     Query q{"A","C",now,now+60,1,Sort::Cheapest,true};
     ok(search(shop.data(),q,now).journeys.size()==1,"direct filter excludes cheaper connections");
 }
+void statistics() {
+    Desk shop(fixture(),[](const State&){});
+    auto empty = report(shop.data(),now+day,now);
+    ok(empty.services.empty() && empty.utilization()==0,"no divide by zero on unscheduled day");
+    auto& s = shop.data();
+    shop.buy({{1,0,1,{1}}},1,"A",now);
+    shop.buy({{1,1,2,{2}}},1,"B",now);
+    int first = shop.join({1,0,2,{}},1,"C",now);
+    int second = shop.join({1,0,2,{}},1,"D",now);
+    const auto r = report(s,now,now);
+    ok(r.boardings==2 && r.occupied==2 && r.offered==22 && r.revenue==900,"segment load and confirmed fare");
+    ok(r.services[0].through==0 && r.services[0].peak==1,"fragmented inventory reported separately");
+    ok(r.groups==2 && r.waiting==2 && queuePosition(s,s.order(second),now)==2,"queued groups and position");
+    shop.withdraw(first,now);
+    ok(queuePosition(s,s.order(second),now)==1 && report(s,now,now+10).waiting==0,"exclude expired and withdrawn riders");
+    shop.refund(1,now);
+    const auto after = report(s,now,now);
+    ok(after.revenue==1300 && after.waiting==0 && after.occupied==3,"promotion and refund change totals together");
+}
 void administration() {
     bool fail = false;
     Desk shop(fixture(),[&](const State&){ if(fail) throw Error("disk full"); });
@@ -118,7 +137,7 @@ void administration() {
 } // namespace
 int main() {
     try {
-        sales(); planning(); groups(); administration();
+        sales(); planning(); groups(); statistics(); administration();
         std::cout << checks << " checks passed\n";
     } catch (const std::exception& e) { std::cerr << "FAIL  " << e.what() << '\n'; return 1; }
 }
