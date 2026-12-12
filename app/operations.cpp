@@ -139,17 +139,31 @@ void Window::shifts() {
     filter->setPlaceholderText("Service number or terminal");
     filter->setObjectName("serviceFilter");
     auto* find = button("Filter","secondary","filterServices");
+    auto* cancel = button("Cancel service","danger","cancelService");
+    cancel->setEnabled(false);
+    cancel->setToolTip("Select a future service in the table first.");
     auto* add = button("Add service","primary","newService");
-    h->addWidget(date); h->addWidget(all); h->addWidget(filter,1); h->addWidget(find); h->addSpacing(10); h->addWidget(add);
+    h->addWidget(date); h->addWidget(all); h->addWidget(filter,1); h->addWidget(find); h->addWidget(add); h->addWidget(cancel);
     body_->addLayout(h);
     auto* t = table({"Service","Date","Time","Route","Duration","Booked","Status","Action"},0,3);
     t->setObjectName("services");
+    t->setSelectionMode(QAbstractItemView::SingleSelection);
+    auto selected = [=]{
+        const auto indexes = t->selectionModel()->selectedRows();
+        return indexes.isEmpty()?0:t->item(indexes.front().row(),0)->data(Qt::UserRole).toInt();
+    };
+    connect(t,&QTableWidget::itemSelectionChanged,cancel,[=]{
+        int id = selected();
+        cancel->setEnabled(id && !data().shift(id).cancelled && data().shift(id).start>now_());
+    });
+    connect(cancel,&QPushButton::clicked,this,[=]{ if (selected()) cancelService(selected()); });
     t->setMinimumHeight(522);
     body_->addWidget(t);
     auto update = [=]{
         shiftDay_ = date->date();
         shiftFilter_ = filter->text().trimmed();
         date->setDisabled(all->isChecked());
+        t->clearSelection();
         t->setRowCount(0);
         auto sorted = data().shifts;
         std::sort(sorted.begin(),sorted.end(),[](const Shift& a, const Shift& b){ return a.start<b.start; });
@@ -164,12 +178,14 @@ void Window::shifts() {
             const int i=t->rowCount();
             t->insertRow(i);
             QString status = qs(statusText(s,now));
-            if (s.start>now && available(data(),{s.id,0,int(line.size())-1,{}}).empty()) status = "Full route sold out";
+            if (!s.cancelled && s.start>now && available(data(),{s.id,0,int(line.size())-1,{}}).empty()) status = "Full route sold out";
             cells(t,i,{qs(s.number),dateOf(s.start).toString("dd MMM yy"),timeText(s.start),
                       qs(line.front().station)+" → "+dest,duration(line.back().arrival),
                       QString("%1 / %2").arg(peak).arg(s.capacity),status});
+            t->item(i,0)->setData(Qt::UserRole,s.id);
+            if (s.cancelled) t->item(i,6)->setForeground(QColor("#aa4035"));
             auto* edit = button("Edit");
-            edit->setEnabled(s.start>now);
+            edit->setEnabled(!s.cancelled && s.start>now);
             connect(edit,&QPushButton::clicked,this,[=]{ editShift(s.id); });
             t->setCellWidget(i,7,control(edit));
         }

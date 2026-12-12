@@ -49,7 +49,7 @@ if(BUILD_TESTING)
   add_test(NAME persistence COMMAND store_checks)
 endif()
 
-add_library(coach_ui app/widgets.cpp app/graphics.cpp app/window.cpp app/search.cpp app/booking.cpp app/operations.cpp app/dashboard.cpp)
+add_library(coach_ui app/widgets.cpp app/graphics.cpp app/window.cpp app/search.cpp app/booking.cpp app/operations.cpp app/dashboard.cpp app/replan.cpp app/ticket.cpp)
 target_link_libraries(coach_ui PUBLIC coach_store Qt6::Widgets)
 qt_add_executable(CoachTicketDesk WIN32 MACOSX_BUNDLE app/main.cpp)
 target_link_libraries(CoachTicketDesk PRIVATE coach_ui)

@@ -107,8 +107,9 @@ void formDialog(QWidget* owner, const QString& title, const QString& action,
     error->hide();
     v->addWidget(error);
     auto* h = row();
-    auto* cancel = button("Cancel","secondary","dismiss");
-    auto* done = button(action,"primary","accept");
+    const bool cancelShift = action=="Cancel service";
+    auto* cancel = button(cancelShift?"Keep service":"Cancel","secondary","dismiss");
+    auto* done = button(action,cancelShift?"destructive":"primary","accept");
     h->addStretch(); h->addWidget(cancel); h->addWidget(done);
     v->addLayout(h);
     QObject::connect(cancel,&QPushButton::clicked,&dlg,&QDialog::reject);
@@ -182,6 +183,8 @@ QString theme() {
     QPushButton[kind="dateOn"] { background: #d5f0e6; border-color: #81c4b2; color: #045c51; font-size: 13px; }
     QPushButton[kind="primary"] { background: #087868; color: white; border: 1px solid #087868; }
     QPushButton[kind="primary"]:hover { background: #056556; }
+    QPushButton[kind="destructive"] { background: #ab4031; color: white; border: 1px solid #8e2c21; }
+    QPushButton[kind="destructive"]:hover { background: #8e2c21; }
     QPushButton[kind="danger"] { color: #a23728; border-color: #efcbc5; }
     QPushButton[kind="danger"]:hover { background: #fff1ed; }
     QPushButton[kind="nav"], QPushButton[kind="active"] { color: #c5d9d7; text-align: left; border: 0;

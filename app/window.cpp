@@ -105,12 +105,12 @@ void Window::showPage(Page page, const QString& message) {
 void Window::header(const QString& title, const QString& subtitle) {
     auto* h = row();
     auto* v = column(nullptr,0,6);
-    v->addStretch();
+    if (page_==Page::Search) v->addStretch();
     v->addWidget(label(title,"title"));
     auto* sub = label(subtitle,"muted");
     sub->setWordWrap(true);
     v->addWidget(sub);
-    v->addStretch();
+    if (page_==Page::Search) v->addStretch();
     h->addLayout(v,1);
     if (page_ == Page::Search) h->addWidget(landscape(),1);
     body_->addLayout(h);
@@ -122,7 +122,11 @@ void Window::notifyError(const std::exception& e) {
 }
 void Window::confirm(const QString& title, const QString& text, const QString& action, Action run) {
     formDialog(this,title,action,[=](QVBoxLayout* v){
-        auto* l = label(text); l->setWordWrap(true); v->addWidget(l);
+        auto* l = label(text);
+        l->setWordWrap(true);
+        l->setFixedWidth(450);
+        l->setMinimumHeight(l->heightForWidth(450)+8);
+        v->addWidget(l);
     },run);
 }
 } // namespace ui

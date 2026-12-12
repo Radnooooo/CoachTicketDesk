@@ -4,6 +4,8 @@
 #include <QScrollBar>
 #include <QTabWidget>
 #include <QTimer>
+#include <QTemporaryDir>
+#include <QFile>
 #include <iostream>
 
 using namespace ui;
@@ -104,9 +106,26 @@ int main(int argc,char** argv) {
         const auto id=desk.data().orders.back().id;
         require(desk.data().order(id).name=="Taylor Quinn" && desk.data().order(id).trip[0].seats.back()==8,"Manual selection persisted");
         shot("booking");
+        QTemporaryDir pdfDir;
+        require(pdfDir.isValid(),"Ticket directory");
+        const auto dir=argc>1 ? QDir(QString::fromLocal8Bit(argv[1])) : QDir(pdfDir.path());
+        const auto ticket=dir.filePath("ticket.pdf");
+        exportTicket(desk.data(),id,now,ticket);
+        QFile file(ticket);
+        require(file.open(QIODevice::ReadOnly) && file.read(5)=="%PDF-" && file.size()>1000,"Generated ticket PDF");
+        auto longNames=desk.data();
+        longNames.orders.back().name="周晓岚 · Taylor Quinn";
+        for (auto& route : longNames.routes)
+            for (auto& stop : route.stops) if (stop.station=="Edinburgh") stop.station=std::string(95,'W');
+        exportTicket(longNames,id,now,dir.filePath("unicode.pdf"));
+        exportTicket(desk.data(),1,now,dir.filePath("direct.pdf"));
         acceptDialog();
         click(&w,"refund");
         require(dialogOk && desk.data().order(id).status==Status::Refunded,"Refund from window");
+        bool blocked=false;
+        try { exportTicket(desk.data(),id,now,dir.filePath("refunded.pdf")); }
+        catch (const Error&) { blocked=true; }
+        require(blocked,"Do not re-export a refunded ticket");
         click(&w,"navSearch");
         click(&w,"wait");
         get<QLineEdit>(&w,"passenger")->setText("Bea Li");
@@ -151,6 +170,25 @@ int main(int argc,char** argv) {
         acceptDialog();
         click(&w,"reviewCapacity");
         require(dialogOk && desk.data().shift(1).capacity==35,"Confirmed capacity preview");
+        click(&w,"navShifts");
+        get<QLineEdit>(&w,"serviceFilter")->setText("X20");
+        click(&w,"filterServices");
+        get<QTableWidget>(&w,"services")->selectRow(0);
+        acceptDialog([&](QWidget* d){
+            if (argc>1) d->grab().save(dir.filePath("impact.png"));
+        });
+        click(&w,"cancelService");
+        require(dialogOk && desk.data().order(4).status==Status::Disrupted,"Cancellation from table");
+        shot("disrupted");
+        acceptDialog([&](QWidget* d){
+            auto* list=get<QComboBox>(d,"replacements");
+            require(list->count()>0,"No alternatives");
+            if (argc>1) d->grab().save(dir.filePath("alternatives.png"));
+        });
+        click(&w,"replan");
+        require(dialogOk && desk.data().order(4).status==Status::Rebooked &&
+                desk.data().order(desk.data().order(4).replacement).party==5,"Confirmed replacement");
+        shot("rebooked");
         std::cout<<"PASS  passenger booking, changes, manual seats, refund, standby and administration\n";
     } catch(const std::exception& e) { std::cerr<<"FAIL  "<<e.what()<<'\n'; return 1; }
 }

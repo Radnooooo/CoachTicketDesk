@@ -210,7 +210,7 @@ QWidget* Window::itinerary(const Trip& trip, bool withSeats) {
         const auto& service = s.shift(l.shift);
         if (arrival) v->addWidget(tag(duration(s.depart(l)-arrival)+" change at "+qs(line.at(l.from).station),"amber"));
         auto* top = row();
-        top->addWidget(tag(qs(service.number),"mint"));
+        top->addWidget(tag(qs(service.number)+(service.cancelled?"   Cancelled":""),service.cancelled?"amber":"mint"));
         top->addWidget(label(dateText(s.depart(l)),"caption"));
         top->addStretch();
         if (withSeats && !l.seats.empty()) top->addWidget(label((l.seats.size()>1?"Seats ":"Seat ")+seatsText(l),"strong"));

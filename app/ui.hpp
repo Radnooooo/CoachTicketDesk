@@ -42,6 +42,7 @@ QString seatsText(const Leg&);
 QStringList stations(const State&);
 QString endpoints(const State&, const Trip&);
 QString theme();
+void exportTicket(const State&, int id, Minute now, const QString& path);
 void formDialog(QWidget* owner, const QString& title, const QString& action,
                 const std::function<void(QVBoxLayout*)>& build, const Action& save);
 QTableWidget* table(const QStringList& headers, int rows, int stretch);
@@ -70,6 +71,7 @@ private:
     QDate shiftDay_, reportDay_;
     int reportShift_ = 0;
     QString shiftFilter_, orderFilter_;
+    bool unresolvedOnly_ = false;
     const State& data() const { return desk_.data(); }
     void nav();
     void header(const QString& title, const QString& subtitle);
@@ -79,6 +81,9 @@ private:
     QWidget* itinerary(const Trip& trip, bool withSeats);
     void orders(bool queue, bool admin);
     void dashboard();
+    void replan(int id);
+    void saveTicket(int id);
+    void cancelService(int id);
     void manageStations();
     void manageRoutes();
     void shifts();

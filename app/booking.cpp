@@ -1,5 +1,6 @@
 #include "ui.hpp"
 #include <QTabWidget>
+#include <QCheckBox>
 #include <algorithm>
 
 namespace ui {
@@ -181,6 +182,16 @@ void Window::orders(bool queue, bool admin) {
     connect(apply,&QPushButton::clicked,this,searchOrders);
     connect(filter,&QLineEdit::returnPressed,this,searchOrders);
     controls->addWidget(filter,1); controls->addWidget(apply); controls->addStretch();
+    if (admin && !queue) {
+        auto* affected = new QCheckBox("Needs rebooking");
+        affected->setChecked(unresolvedOnly_);
+        affected->setObjectName("affectedOnly");
+        controls->addWidget(affected);
+        connect(affected,&QCheckBox::clicked,this,[=](bool checked){
+            unresolvedOnly_=checked;
+            searchOrders();
+        });
+    }
     body_->addLayout(controls);
     if (!admin && passenger_.isEmpty()) {
         body_->addWidget(label(queue?"Try Sam to view a sample request.":"Try Alex to view a sample booking.","muted"));
@@ -192,7 +203,8 @@ void Window::orders(bool queue, bool admin) {
         const auto& o = list[queue ? index : int(list.size())-1-index];
         const auto id = o.id;
         const auto& leg = o.trip.front();
-        if (queue != (o.status == Status::Waiting || o.status == Status::Withdrawn)) continue;
+        if (queue != (o.status == Status::Waiting || o.status == Status::Withdrawn || o.status == Status::Closed)) continue;
+        if (admin && !queue && unresolvedOnly_ && o.status!=Status::Disrupted) continue;
         if (admin && !(qs(o.name)+" "+ref(id)).contains(orderFilter_,Qt::CaseInsensitive)) continue;
         if (!admin && qs(o.name).compare(passenger_,Qt::CaseInsensitive)!=0) continue;
         ++count;
@@ -204,13 +216,20 @@ void Window::orders(bool queue, bool admin) {
         head->addWidget(label(ref(id),"strong"));
         auto* name = label(qs(o.name),"caption"); name->setWordWrap(true);
         head->addWidget(name,1);
-        QString state = QStringList{"Confirmed","Waiting","Refunded","Withdrawn"}.at(int(o.status));
+        QString state = QStringList{"Confirmed","Waiting","Refunded","Withdrawn","Service cancelled","Rebooked","Queue closed"}.at(int(o.status));
         if (active && !future) state = queue?"Expired":"Departed";
         if (o.promoted) head->addWidget(tag("From waiting list","mint"));
-        head->addWidget(tag(state,active && future ? (queue?"amber":"mint") : "slate"));
+        head->addWidget(tag(state,o.status==Status::Disrupted?"amber":active && future ? (queue?"amber":"mint") : "slate"));
         head->addWidget(label(money(data().fare(o.trip)*o.party),"price"));
         v->addLayout(head);
-        v->addWidget(itinerary(o.trip,true));
+        if (o.status==Status::Disrupted) {
+            auto* note = label("This trip was cancelled. Choose a new journey for the entire group or request a full refund.","error");
+            note->setWordWrap(true);
+            v->addWidget(note);
+        }
+        if (o.status==Status::Rebooked) v->addWidget(label("Replaced by "+ref(o.replacement),"caption"));
+        if (o.status==Status::Closed) v->addWidget(label("The service was cancelled. No seats were issued.","caption"));
+        v->addWidget(itinerary(o.trip,o.status==Status::Confirmed));
         auto* actions = row();
         actions->addWidget(label(QString("%1 traveller%2").arg(o.party).arg(o.party==1?"":"s"),"muted"));
         actions->addStretch();
@@ -218,11 +237,21 @@ void Window::orders(bool queue, bool admin) {
             const auto ahead = queuePosition(data(),o,now_())-1;
             actions->addWidget(tag(ahead==0?"First in line":QString("%1 earlier overlapping requests").arg(ahead),"amber"));
         }
-        if (active && future) {
+        if (o.status==Status::Confirmed && future) {
+            auto* pdf = button("Save ticket PDF","secondary","saveTicket");
+            connect(pdf,&QPushButton::clicked,this,[=]{saveTicket(id);});
+            actions->addWidget(pdf);
+        }
+        if (o.status==Status::Disrupted) {
+            auto* switchTrip = button("Find alternatives","primary","replan");
+            connect(switchTrip,&QPushButton::clicked,this,[=]{ replan(id); });
+            actions->addWidget(switchTrip);
+        }
+        if ((active && future) || o.status==Status::Disrupted) {
             auto* cancel = button(queue?"Leave queue":"Refund booking","danger",queue?"withdraw":"refund");
             connect(cancel,&QPushButton::clicked,this,[=]{
                 confirm(queue?"Leave the waiting list?":"Refund the entire booking?",
-                        ref(id)+"   "+endpoints(data(),o.trip)+"\n"+(queue?"This releases your place.":"Seats on every leg will be released."),
+                        ref(id)+"   "+endpoints(data(),o.trip)+"\n"+(queue?"This releases your place.":"Refund "+money(data().fare(o.trip)*o.party)+" for all passengers and legs."),
                         queue?"Leave queue":"Refund",[=]{
                     QString message;
                     if (queue) { desk_.withdraw(id,now_()); message = ref(id)+" removed from the waiting list."; }
