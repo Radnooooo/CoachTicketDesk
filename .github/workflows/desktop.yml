@@ -44,3 +44,20 @@ jobs:
         run: |
           $env:PATH = "${{ github.workspace }}/Qt/6.8.3/${{ matrix.prefix }}/bin" + [IO.Path]::PathSeparator + $env:PATH
           ctest --test-dir build -C Release --output-on-failure
+      - name: Deploy Windows app and launch without Qt on PATH
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path deploy | Out-Null
+          Copy-Item build/Release/CoachTicketDesk.exe deploy/
+          & ./Qt/6.8.3/msvc2022_64/bin/windeployqt.exe --release --no-translations --no-opengl-sw deploy/CoachTicketDesk.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $result = Start-Process -FilePath ./deploy/CoachTicketDesk.exe -ArgumentList '--smoke' -Wait -PassThru
+          exit $result.ExitCode
+      - name: Deploy macOS app and launch from bundle
+        if: runner.os == 'macOS'
+        run: |
+          mkdir deploy
+          cp -R build/CoachTicketDesk.app deploy/
+          Qt/6.8.3/macos/bin/macdeployqt deploy/CoachTicketDesk.app -always-overwrite -codesign=-
+          deploy/CoachTicketDesk.app/Contents/MacOS/CoachTicketDesk --smoke

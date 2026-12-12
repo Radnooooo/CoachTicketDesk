@@ -1,0 +1,123 @@
+#include "ui.hpp"
+#include <QApplication>
+#include <QCheckBox>
+#include <QScrollBar>
+#include <QTabWidget>
+#include <QTimer>
+#include <iostream>
+
+using namespace ui;
+namespace {
+void settle() {
+    for (int i=0; i<4; ++i) {
+        QApplication::processEvents();
+        QApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
+    }
+}
+template<class T> T* get(QWidget* window, const QString& name) {
+    auto* w = window->findChild<T*>(name);
+    require(w && w->isEnabled(), "Missing or disabled control " + str(name));
+    return w;
+}
+void click(QWidget* window, QString name) {
+    get<QPushButton>(window,name)->click();
+    settle();
+}
+bool dialogOk = false;
+void acceptDialog(const std::function<void(QWidget*)>& fill = {}) {
+    dialogOk = false;
+    QTimer::singleShot(60,[=]{
+        auto* d = QApplication::activeModalWidget();
+        if (!d) return;
+        try {
+            if (fill) fill(d);
+            get<QPushButton>(d,"accept")->click();
+            dialogOk = !d->isVisible();
+        } catch (const std::exception& e) { std::cerr<<e.what()<<'\n'; }
+        if (!dialogOk) d->close();
+    });
+}
+} // namespace
+int main(int argc,char** argv) {
+    QApplication app(argc,argv);
+    app.setStyleSheet(theme());
+    try {
+        const QDate today(2026,12,12);
+        const auto now = at(today,QTime(10,30));
+        Desk desk(sample(today),[](const State&){});
+        Window w(desk,[=]{return now;});
+        w.show();
+        auto shot = [&](const QString& name) {
+            settle();
+            if (argc>1) {
+                QDir dir(QString::fromLocal8Bit(argv[1]));
+                require(dir.mkpath(".") && w.grab().save(dir.filePath(name+".png")),"Save screenshot");
+            }
+        };
+        shot("journeys");
+        w.resize(960,640);
+        shot("compact");
+        w.resize(1240,824);
+        click(&w,"swap");
+        require(get<QComboBox>(&w,"origin")->currentText()=="Aberdeen","Swap origin");
+        click(&w,"swap");
+        get<QSpinBox>(&w,"party")->setValue(2);
+        click(&w,"search");
+        auto* order = get<QComboBox>(&w,"sort");
+        order->setCurrentIndex(1);
+        order->activated(1);
+        settle();
+        click(&w,"choose");
+        require(get<QTabWidget>(&w,"coaches")->count()==2,"Cheapest transfer shown");
+        click(&w,"seat_0_8");
+        get<QLineEdit>(&w,"passenger")->setText("Taylor Quinn");
+        shot("seats");
+        click(&w,"confirmBooking");
+        const auto id=desk.data().orders.back().id;
+        require(desk.data().order(id).name=="Taylor Quinn" && desk.data().order(id).trip[0].seats.back()==8,"Manual selection persisted");
+        shot("booking");
+        acceptDialog();
+        click(&w,"refund");
+        require(dialogOk && desk.data().order(id).status==Status::Refunded,"Refund from window");
+        click(&w,"navSearch");
+        click(&w,"wait");
+        get<QLineEdit>(&w,"passenger")->setText("Bea Li");
+        click(&w,"confirmBooking");
+        require(desk.data().orders.back().status==Status::Waiting,"Standby");
+        shot("queue");
+        acceptDialog();
+        click(&w,"withdraw");
+        require(dialogOk && desk.data().orders.back().status==Status::Withdrawn,"Withdraw");
+        click(&w,"navOrders");
+        get<QLineEdit>(&w,"orderFilter")->setText("Alex");
+        click(&w,"findOrders");
+        acceptDialog();
+        click(&w,"refund");
+        require(dialogOk && desk.data().order(8).promoted,"Promote Sam");
+        click(&w,"navShifts");
+        shot("services");
+        get<QLineEdit>(&w,"serviceFilter")->setText("Aberdeen");
+        click(&w,"filterServices");
+        auto* table = get<QTableWidget>(&w,"services");
+        require(table->rowCount()==4,"Query terminal");
+        get<QLineEdit>(&w,"serviceFilter")->setText("C101");
+        click(&w,"filterServices");
+        require(table->rowCount()==1,"Query service number");
+        get<QCheckBox>(&w,"allDates")->click();
+        require(table->rowCount()==9 && table->item(0,6)->text()=="This shift has departed","Browse past timetable");
+        acceptDialog([](QWidget* d){get<QLineEdit>(d,"serviceNumber")->setText("K515");});
+        click(&w,"newService");
+        require(dialogOk && desk.data().shifts.back().number=="K515","New service");
+        click(&w,"navStations");
+        acceptDialog([](QWidget* d){get<QLineEdit>(d,"stationName")->setText("长沙");});
+        click(&w,"newStation");
+        require(dialogOk && desk.data().stations.back()=="长沙","Add station");
+        click(&w,"navRoutes");
+        acceptDialog([](QWidget* d){get<QLineEdit>(d,"routeCode")->setText("L7");});
+        click(&w,"newRoute");
+        require(dialogOk && desk.data().routes.back().code=="L7","Add route");
+        click(&w,"navAdmin");
+        shot("dashboard");
+        std::cout<<"PASS  passenger booking, changes, manual seats, refund, standby and administration\n";
+    } catch(const std::exception& e) { std::cerr<<"FAIL  "<<e.what()<<'\n'; return 1; }
+}
