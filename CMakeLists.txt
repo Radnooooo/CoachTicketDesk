@@ -34,3 +34,6 @@ if(BUILD_TESTING)
   coach_sample(store_checks)
   add_test(NAME persistence COMMAND store_checks)
 endif()
+
+add_library(coach_ui app/widgets.cpp app/graphics.cpp app/window.cpp app/search.cpp)
+target_link_libraries(coach_ui PUBLIC coach_store Qt6::Widgets)

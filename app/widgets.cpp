@@ -1,0 +1,202 @@
+#include "ui.hpp"
+#include <QApplication>
+#include <QHeaderView>
+#include <QLocale>
+#include <QStyleFactory>
+
+namespace ui {
+QLabel* label(const QString& text, const QString& role) {
+    auto* w = new QLabel;
+    w->setTextFormat(Qt::PlainText);
+    w->setText(text);
+    w->setObjectName(role);
+    return w;
+}
+QLabel* tag(const QString& text, const QString& kind) {
+    auto* w = label(text,kind);
+    w->setSizePolicy(QSizePolicy::Maximum,QSizePolicy::Fixed);
+    return w;
+}
+QFrame* panel() {
+    auto* w = new QFrame;
+    w->setObjectName("panel");
+    return w;
+}
+QPushButton* button(const QString& text, const QString& kind, const QString& id) {
+    auto* w = new QPushButton(text);
+    w->setProperty("kind",kind);
+    w->setObjectName(id);
+    w->setCursor(Qt::PointingHandCursor);
+    w->setMinimumHeight(36);
+    return w;
+}
+QVBoxLayout* column(QWidget* parent, int inset, int gap) {
+    auto* v = new QVBoxLayout(parent);
+    v->setContentsMargins(inset,inset,inset,inset);
+    v->setSpacing(gap);
+    return v;
+}
+QHBoxLayout* row(QWidget* parent, int inset, int gap) {
+    auto* h = new QHBoxLayout(parent);
+    h->setContentsMargins(inset,inset,inset,inset);
+    h->setSpacing(gap);
+    return h;
+}
+QWidget* field(const QString& caption, QWidget* input) {
+    auto* w = new QWidget;
+    auto* v = column(w,0,6);
+    auto* l = label(caption,"caption");
+    input->setAccessibleName(caption);
+    l->setBuddy(input);
+    v->addWidget(l);
+    v->addWidget(input);
+    return w;
+}
+QComboBox* combo(const QStringList& options, const QString& value) {
+    auto* c = new QComboBox;
+    c->addItems(options);
+    if (!value.isEmpty()) c->setCurrentText(value);
+    c->setMinimumHeight(40);
+    c->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    c->setMinimumContentsLength(5);
+    return c;
+}
+QSpinBox* spin(int low, int high, int value) {
+    auto* s = new QSpinBox;
+    s->setRange(low,high);
+    s->setValue(value);
+    s->setMinimumHeight(40);
+    return s;
+}
+QString money(int pence) { return "£" + QString::number(pence / 100.0,'f',2); }
+QString duration(Minute minutes) {
+    if (minutes < 60) return QString("%1 min").arg(minutes);
+    return QString("%1h %2m").arg(minutes/60).arg(minutes%60,2,10,QChar('0'));
+}
+QString timeText(Minute m) { return timeOf(m).toString("HH:mm"); }
+QString dateText(Minute m) { return QLocale(QLocale::English).toString(dateOf(m),"ddd, d MMM yyyy"); }
+QString ref(int id) { return QString("CT%1").arg(id,5,10,QChar('0')); }
+QString seatsText(const Leg& l) {
+    QStringList numbers;
+    for (auto n : l.seats) numbers << QString::number(n);
+    return numbers.join(", ");
+}
+QStringList stations(const State& s) {
+    QStringList options;
+    for (const auto& name : s.stations) options << qs(name);
+    options.sort(Qt::CaseInsensitive);
+    return options;
+}
+QString endpoints(const State& s, const Trip& t) {
+    const auto& a = t.front();
+    const auto& b = t.back();
+    return qs(s.stops(a.shift)[a.from].station) + "  →  " + qs(s.stops(b.shift)[b.to].station);
+}
+void formDialog(QWidget* owner, const QString& title, const QString& action,
+                const std::function<void(QVBoxLayout*)>& build, const Action& save) {
+    QDialog dlg(owner);
+    dlg.setWindowTitle(title);
+    dlg.setMinimumWidth(420);
+    auto* v = column(&dlg,24,14);
+    v->addWidget(label(title,"heading"));
+    build(v);
+    auto* error = label({},"error");
+    error->setWordWrap(true);
+    error->hide();
+    v->addWidget(error);
+    auto* h = row();
+    auto* cancel = button("Cancel","secondary","dismiss");
+    auto* done = button(action,"primary","accept");
+    h->addStretch(); h->addWidget(cancel); h->addWidget(done);
+    v->addLayout(h);
+    QObject::connect(cancel,&QPushButton::clicked,&dlg,&QDialog::reject);
+    QObject::connect(done,&QPushButton::clicked,&dlg,[&]{
+        try { save(); dlg.accept(); }
+        catch (const std::exception& e) { error->setText(QString::fromUtf8(e.what())); error->show(); }
+    });
+    dlg.exec();
+}
+QTableWidget* table(const QStringList& headers, int rows, int stretch) {
+    auto* t = new QTableWidget(rows,int(headers.size()));
+    t->setHorizontalHeaderLabels(headers);
+    t->verticalHeader()->hide();
+    t->verticalHeader()->setDefaultSectionSize(52);
+    t->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    t->horizontalHeader()->setSectionResizeMode(stretch,QHeaderView::Stretch);
+    t->horizontalHeader()->setMinimumSectionSize(76);
+    t->horizontalHeader()->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    t->setSelectionBehavior(QAbstractItemView::SelectRows);
+    t->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    t->setShowGrid(false);
+    t->setMinimumHeight(350);
+    t->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
+    return t;
+}
+void cells(QTableWidget* t, int index, const QStringList& values) {
+    for (int i = 0; i < values.size(); ++i) {
+        auto* item = new QTableWidgetItem(values.at(i));
+        item->setToolTip(values.at(i));
+        t->setItem(index,i,item);
+    }
+}
+QString theme() {
+    QApplication::setStyle(QStyleFactory::create("Fusion"));
+    QPalette palette = QApplication::style()->standardPalette();
+    palette.setColor(QPalette::Window,QColor("#f5f7f7"));
+    palette.setColor(QPalette::Base,Qt::white);
+    palette.setColor(QPalette::Text,QColor("#183332"));
+    palette.setColor(QPalette::WindowText,QColor("#183332"));
+    palette.setColor(QPalette::ButtonText,QColor("#183332"));
+    palette.setColor(QPalette::Highlight,QColor("#087768"));
+    palette.setColor(QPalette::HighlightedText,Qt::white);
+    QApplication::setPalette(palette);
+    return R"(
+    QWidget { font-size: 14px; color: #173535; }
+    QMainWindow, QDialog, #canvas, QScrollArea { background: #f4f7f7; border: 0; }
+    QLabel { background: transparent; border: none; }
+    QLabel#title { font-size: 30px; font-weight: 700; color: #122f32; }
+    QLabel#heading { font-size: 20px; font-weight: 650; }
+    QLabel#strong { font-size: 15px; font-weight: 600; }
+    QLabel#caption { color: #466164; font-weight: 600; font-size: 13px; }
+    QLabel#muted { color: #587074; font-size: 13px; }
+    QLabel#time { font-size: 24px; font-weight: 650; }
+    QLabel#price { font-size: 21px; font-weight: 700; }
+    QLabel#mint, QLabel#amber, QLabel#slate { border-radius: 6px; font-size: 12px; font-weight: 600; padding: 4px 8px; }
+    QLabel#mint { color: #00634e; background: #d9f4e9; }
+    QLabel#amber { color: #88500d; background: #fff0cf; }
+    QLabel#slate { color: #476068; background: #edf2f4; }
+    QLabel#success, QLabel#error { padding: 10px 14px; border-radius: 8px; color: #065848; background: #d6f3e5; }
+    QLabel#error { background: #fce9e4; color: #943d2a; }
+    #rail { background: #102f33; }
+    #brand { color: white; font-size: 24px; font-weight: bold; }
+    #section { color: #94b7b6; font-size: 11px; font-weight: 600; letter-spacing: 1.6px; }
+    #railText { color: #b5cecb; font-size: 13px; }
+    #panel { background: white; border: 1px solid #dee7e7; border-radius: 14px; }
+    QPushButton { border: 1px solid #cadaDA; background: #fff; color: #18534f; padding: 0 14px;
+                  font-size: 14px; font-weight: 600; border-radius: 8px; }
+    QPushButton:hover { background: #edf8f4; border-color: #73b2a5; }
+    QPushButton[kind="primary"] { background: #087868; color: white; border: 1px solid #087868; }
+    QPushButton[kind="primary"]:hover { background: #056556; }
+    QPushButton[kind="danger"] { color: #a23728; border-color: #efcbc5; }
+    QPushButton[kind="danger"]:hover { background: #fff1ed; }
+    QPushButton[kind="nav"], QPushButton[kind="active"] { color: #c5d9d7; text-align: left; border: 0;
+                  padding: 2px 13px; font-weight: 500; background: transparent; min-height: 39px; }
+    QPushButton[kind="nav"]:hover { background: #214449; }
+    QPushButton[kind="active"] { background: #275351; color: #fff; font-weight: 600; }
+    QPushButton:disabled { color: #829294; border-color: #e0e9e9; background: #eef3f3; }
+    QPushButton:focus { border: 2px solid #df9239; }
+    QLineEdit, QComboBox, QAbstractSpinBox { min-height: 38px; background: white; border: 1px solid #cedcdc;
+                  border-radius: 8px; padding: 0 9px; selection-background-color: #087868; }
+    QLineEdit:focus, QComboBox:focus, QAbstractSpinBox:focus { border: 1px solid #087868; }
+    QComboBox::drop-down { border: none; width: 25px; }
+    QAbstractItemView { background: white; color: #183332; selection-background-color: #d9f2ea; selection-color: #123331; }
+    QTableWidget { background: white; border: 1px solid #dce7e6; border-radius: 9px; }
+    QHeaderView::section { background: #e6eeed; border: none; color: #446264; font-size: 12px; font-weight: 600; padding: 10px; }
+    QTableWidget::item { border-bottom: 1px solid #eaf0ef; padding-left: 9px; padding-right: 9px; }
+    QScrollBar:vertical { width: 10px; background: transparent; }
+    QScrollBar::handle:vertical { background: #bbcdcc; border-radius: 4px; min-height: 28px; }
+    QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
+    QToolTip { background: #173939; color: white; padding: 5px; }
+    )";
+}
+} // namespace ui

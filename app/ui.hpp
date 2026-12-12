@@ -1,0 +1,88 @@
+#pragma once
+#include "storage.hpp"
+#include <QComboBox>
+#include <QDateEdit>
+#include <QDialog>
+#include <QFormLayout>
+#include <QFrame>
+#include <QGridLayout>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMainWindow>
+#include <QPushButton>
+#include <QScrollArea>
+#include <QSpinBox>
+#include <QTableWidget>
+#include <QVBoxLayout>
+#include <functional>
+
+namespace ui {
+using namespace coach;
+using Action = std::function<void()>;
+QLabel* label(const QString& text, const QString& role = "body");
+QLabel* tag(const QString& text, const QString& kind = "mint");
+QFrame* panel();
+QPushButton* button(const QString& text, const QString& kind = "secondary", const QString& id = {});
+QVBoxLayout* column(QWidget* parent, int inset = 0, int gap = 10);
+QHBoxLayout* row(QWidget* parent = nullptr, int inset = 0, int gap = 10);
+QWidget* field(const QString& caption, QWidget* input);
+QComboBox* combo(const QStringList& options, const QString& value = {});
+QSpinBox* spin(int low, int high, int value);
+QIcon icon(const QString& type, const QString& color = "#224e4c");
+QWidget* landscape();
+QWidget* track(bool change);
+QString money(int pence);
+QString duration(Minute minutes);
+QString timeText(Minute m);
+QString dateText(Minute m);
+QString ref(int id);
+QString seatsText(const Leg&);
+QStringList stations(const State&);
+QString endpoints(const State&, const Trip&);
+QString theme();
+void formDialog(QWidget* owner, const QString& title, const QString& action,
+                const std::function<void(QVBoxLayout*)>& build, const Action& save);
+QTableWidget* table(const QStringList& headers, int rows, int stretch);
+void cells(QTableWidget* t, int index, const QStringList& values);
+
+enum class Page { Search, Seats, Bookings, Queue, Dashboard, Stations, Routes, Shifts, Orders, Standby };
+class Window final : public QMainWindow {
+public:
+    Window(Desk& desk, std::function<Minute()> now, Storage* store = nullptr);
+    void showPage(Page page, const QString& message = {});
+private:
+    Desk& desk_;
+    std::function<Minute()> now_;
+    Storage* store_;
+    Page page_ = Page::Search;
+    QVBoxLayout* body_ = nullptr;
+    QWidget* side_ = nullptr;
+    QScrollArea* scroll_ = nullptr;
+    QHBoxLayout* shell_ = nullptr;
+    Query query_;
+    Trip trip_;
+    bool standby_ = false;
+    QString passenger_;
+    Strategy strategy_ = Strategy::LowFragmentation;
+    QDate shiftDay_;
+    QString shiftFilter_, orderFilter_;
+    const State& data() const { return desk_.data(); }
+    void nav();
+    void header(const QString& title, const QString& subtitle);
+    void searchPage();
+    QWidget* resultCard(Trip trip, bool standby);
+    void checkout();
+    QWidget* itinerary(const Trip& trip, bool withSeats);
+    void orders(bool queue, bool admin);
+    void dashboard();
+    void manageStations();
+    void manageRoutes();
+    void shifts();
+    void editStation(QString previous = {});
+    void editRoute(QString previous = {});
+    void editShift(int id = 0);
+    void notifyError(const std::exception& e);
+    void confirm(const QString& title, const QString& text, const QString& action, Action run);
+};
+} // namespace ui
