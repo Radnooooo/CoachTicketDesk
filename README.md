@@ -1,5 +1,9 @@
 # CoachTicketDesk
 
+**v5.0.0 · Local workspaces** — On first launch create a manager or open a temporary practice desk. Use the Manager practice profile and select tomorrow for the sample cases below. Ticket agents can sell, refund and rebook. Passenger access is limited to records created by the signed-in passenger. The v4 recording below shows the previous layout.
+
+![Desk home](docs/images/today.png)
+
 [中文快速上手](docs/quickstart.zh-CN.md) · [55-second demo](docs/demo.mp4) · [Version history](docs/versions.md) · [Design and comparison](docs/design.md) · [Test record](docs/tests.md)
 
 Plan a coach journey, reserve the same seat across consecutive stops and manage departures from one desktop. The application uses C++17, Qt 6 Widgets and local files. The timetable, names and sterling prices are fictional. There is no network booking or payment.
@@ -64,7 +68,7 @@ Alternatively configure with `-DCOACH_CORE_ONLY=ON` in a separate build director
 
 With the environment variables above set, run `scripts/package-mac.sh` on macOS or `./scripts/package-windows.ps1 -QtRoot $QtRoot` on Windows. Each script creates a ZIP in `out/`, extracts it and starts the packaged program. The macOS build is ad hoc signed for local use, without Apple notarization. The [desktop workflow](.github/workflows/desktop.yml) retains both tested packages for seven days after a successful push. The `--smoke` option creates temporary data, shows the window and exits. Normal launches persist the data. Compiled apps, Qt kits and passenger data are excluded from Git.
 
-The application writes to a per-user `data/` directory shown in **Overview**. A [sample network](data/sample/network.json) is compiled into the application. Its times are resolved only when creating a new store. Data is local to one trusted desk. The two navigation sections share the same data and provide no account isolation. Use fictional names.
+The application writes to a per-user `data/` directory shown in **Overview**. A [sample network](data/sample/network.json) is compiled into the application. Its times are resolved only when creating a new store. Data is local to one trusted desk. The application checks local roles. The OS user still controls the underlying files. Use fictional names.
 
 See the [design notes](docs/design.md) and [test record](docs/tests.md). This is an AI-assisted development implementation. Confirm course permission for Qt, GUI delivery and use of generated work before using it in an assessment.
 

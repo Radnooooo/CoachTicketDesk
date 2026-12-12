@@ -63,3 +63,7 @@ Replacement search starts on the later of the original travel date and today, co
 Schema 2 adds the cancellation flag, order states and the replacement reference. Schema 1 files and the bundled sample are read with safe defaults. New writes use schema 2. Older application versions do not support schema 2. Back up the data folder before switching versions.
 
 The PDF writer uses the native Qt paint engine and a temporary save file. It checks the order status and boarding time at export. Exported files are static and cannot be revoked after a cancellation. The local booking record is authoritative.
+
+## v5 access model
+
+Accounts use the [Qt PBKDF2 implementation](https://doc.qt.io/qt-6/qpassworddigestor.html) with SHA-256, 600,000 iterations, 16 independent random salt bytes and a 32-byte result. See the [OWASP password storage guidance](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html). No passwords or account records are included in a station export. The application uses Qt Network only for local derivation and does not contact a server. A local OS user who can alter files remains trusted. The first manager must be provisioned by the device owner. Accounts are not deleted or recycled. Schema 3 records passenger ownership by immutable user ID. Older orders are staff-only and practice uses an isolated in-memory state. Manager-only commands check the role in the domain. The application is designed for a single local station process.

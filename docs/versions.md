@@ -35,3 +35,9 @@ The repository records AI-assisted implementation and verification. It makes no 
 | Prevent cancellations from silently invalidating existing tickets | Preview affected bookings and waitlist groups before cancelling. Block an already started journey. Close sales and preserve original orders as a visible history. |
 | Give affected passengers a choice | Offer viable replacements for the same endpoints and entire group with a fare difference, or refund. Recheck the complete replacement before saving. |
 | Make ticket details usable away from the desk | Export a confirmed ticket with passenger, reference, itinerary, seat numbers and group fare. Expired or superseded tickets cannot be exported. |
+
+## v5.0.0 • Local workspaces
+
+The manager sets up the device, can add or disable staff accounts and can view and change the timetable. A ticket agent starts with the next departures and can open a new sale or look up an existing booking. Passengers can register and can only operate their own bookings. Practice mode is temporary. First-time local use seeds the timetable without sample sales. Namesakes and legacy unassigned orders remain separate.
+
+Search shows lowest daily totals, direct and connecting options, fastest journeys, recent searches and expandable stops. The cabin recommends seats without exposing the allocator. A warning identifies separated groups. Staff have a model-backed list with detail, service, status and date filters. Keyboard shortcuts include New, Find, Ctrl/Cmd+J and Ctrl/Cmd+comma.

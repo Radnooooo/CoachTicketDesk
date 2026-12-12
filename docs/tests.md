@@ -51,3 +51,7 @@ The core suite passed 67 explicit checks including a blocked cancellation during
 The independent inventory test uses a seeded generator and a separate two-dimensional grid. After each of 1,200 actions it checks 21 possible intervals, group suggestions, occupancy, waiting eligibility and the report. There were 447 initial sales, 339 queued groups, 339 refunds and 75 withdrawals. Refunds triggered 122 automatic promotions. All checks passed.
 
 A normal CTest run contains five test programs or modes. The desktop workflow uses Apple Clang and MSVC with warnings treated as errors. The GUI test uses Qt's offscreen platform with the real widgets. The deployment step extracts the ZIP and launches its window in smoke mode on the hosted runner. A hosted runner has build tools installed. End-user machines with no compiler or supporting runtimes were not independently tested.
+
+## v5 regression checks
+
+Five local test suites passed. An identically named passenger could not see or refund someone else's booking. The ticket agent could view the booking but could not change stations. A disabled account failed to sign in. After changing a passphrase only the new one worked. Registration, manager bootstrap protection, practice isolation, role navigation, split pair warnings, persistent date filters, booking lookup and timed departures were checked. The sign-in and desk windows were reviewed at desktop size, with search also at 960 × 640.
