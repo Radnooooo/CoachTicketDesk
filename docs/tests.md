@@ -1,0 +1,35 @@
+# Test record
+
+Run CTest from a clean build as described in the README. The core suite uses a fixed integer clock, the storage suite creates a temporary directory, and the widget tests use a fixed local date and in-memory desk. All examples below were run against the implementation. The last column describes the observed result.
+
+| Case | Input or action | Expected | Observed |
+| --- | --- | --- | --- |
+| 01 | Seat 1 on A–B, then B–C | Reuse allowed | Both orders confirmed |
+| 02 | Sell seat 1 again on A–B | Reject overlap | Error, no extra sale |
+| 03 | Request the same seat twice | Reject party | Duplicate rejected |
+| 04 | Empty name or zero passengers | Reject | Both invalid inputs rejected |
+| 05 | Reverse the stop indices | Reject | Invalid segment rejected |
+| 06 | Buy and refund exactly at departure | Both closed | Both rejected |
+| 07 | Browse a past service | Required English message | This shift has departed |
+| 08 | Board at B after A has departed | Allow if B is still open | Booking confirmed |
+| 09 | Join a queue when seats are free | Reject | Directed to book |
+| 10 | Refund A–B while B–C is occupied | Through request must wait | Remained queued |
+| 11 | Release a through seat | First eligible request wins | Only first promoted |
+| 12 | Withdraw, then release another seat | No promotion | Withdrawn record retained |
+| 13 | Connections with 19 and 20 minutes | Only 20 minutes qualifies | One valid connection |
+| 14 | Sort direct and cheaper transfer | Price favours transfer | Fare of 700 pence ranked first |
+| 15 | Sell out leg two after search | No partial sale | Zero occupancy on leg one |
+| 16 | Refund a connecting ticket | Both legs released | Both counts zero |
+| 17 | Same service number on same date | Reject | Duplicate error |
+| 18 | Capacity 81, then shrink below a sold seat | Reject both | Both rejected |
+| 19 | Increase capacity on full coach | Promote waiting group | Promotion flag persisted in state |
+| 20 | Throw from save callback | Keep confirmed order | Refund rejected and state retained |
+| 21 | Restart with Chinese names and changed date | Do not reseed | Names and original dates retained |
+| 22 | Open a second writer | Reject | Lock held by first writer |
+| 23 | Corrupt primary file and recover | Preserve damaged file and prior state | Both verified |
+| 24 | Click two-coach seat tabs and choose seat 8 | Manual selection kept | Seat 8 on first leg |
+| 25 | Use GUI to buy, refund, join, withdraw and promote | Correct final statuses | All transitions verified |
+| 26 | Filter by service and terminal, add service, station and route | Filter counts and new records | 1 service, 4 terminal matches, three records added |
+| 27 | Launch with --smoke | Visible window with a bookable result | Startup test exited successfully |
+
+Test source files cover multiple assertions per case. The table groups related checks. No live passenger data is used.
