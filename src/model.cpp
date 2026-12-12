@@ -1,0 +1,146 @@
+#include "desk.hpp"
+#include <algorithm>
+#include <cctype>
+#include <set>
+#include <tuple>
+
+namespace coach {
+void require(bool ok, const std::string& message) {
+    if (!ok) throw Error(message);
+}
+
+namespace {
+template<class T, class Match>
+const T& lookup(const std::vector<T>& items, Match match, const char* kind) {
+    auto it = std::find_if(items.begin(), items.end(), match);
+    if (it == items.end()) throw Error(std::string("Unknown ") + kind + ".");
+    return *it;
+}
+bool validCode(const std::string& code) {
+    return !code.empty() && code.size() <= 12 &&
+           std::all_of(code.begin(), code.end(), [](unsigned char c) {
+               return (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-';
+           }) && code.front() != '-';
+}
+bool validLabel(const std::string& name) {
+    return !name.empty() && name.size() <= 96 && name.front() != ' ' && name.back() != ' ' &&
+           std::none_of(name.begin(), name.end(), [](unsigned char c) {
+               return c < 32 || c == 127;
+           });
+}
+std::string folded(std::string s) {
+    for (char& c : s) if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+    return s;
+}
+} // namespace
+
+const Route& State::route(const std::string& code) const {
+    return lookup(routes, [&](const Route& r){ return r.code == code; }, "route");
+}
+const Shift& State::shift(int id) const {
+    return lookup(shifts, [id](const Shift& s){ return s.id == id; }, "service");
+}
+const Order& State::order(int id) const {
+    return lookup(orders, [id](const Order& o){ return o.id == id; }, "booking");
+}
+const std::vector<Stop>& State::stops(int id) const { return route(shift(id).route).stops; }
+Minute State::depart(const Leg& l) const { return shift(l.shift).start + stops(l.shift).at(l.from).departure; }
+Minute State::arrive(const Leg& l) const { return shift(l.shift).start + stops(l.shift).at(l.to).arrival; }
+int State::fare(const Trip& trip) const {
+    int total = 0;
+    for (const auto& leg : trip) {
+        const auto& line = stops(leg.shift);
+        total += line.at(leg.to).fare - line.at(leg.from).fare;
+    }
+    return total;
+}
+
+void checkTrip(const State& s, const Trip& trip, Minute now, int party) {
+    require(party >= 1 && party <= maxParty, "Choose between 1 and 8 passengers.");
+    require(trip.size() == 1 || trip.size() == 2, "Choose a direct journey or one change.");
+    for (const auto& leg : trip) {
+        const auto& line = s.stops(leg.shift);
+        require(leg.from >= 0 && leg.to > leg.from && leg.to < int(line.size()),
+                "Choose two stops in travel order.");
+        require(s.depart(leg) > now, "This shift has departed");
+        require(s.shift(leg.shift).capacity >= party, "The group exceeds coach capacity.");
+    }
+    const auto& a = trip.front();
+    const auto& b = trip.back();
+    require(s.stops(a.shift)[a.from].station != s.stops(b.shift)[b.to].station,
+            "Choose a different destination.");
+    if (trip.size() == 2) {
+        const auto gap = s.depart(b) - s.arrive(a);
+        require(a.shift != b.shift && s.stops(a.shift)[a.to].station == s.stops(b.shift)[b.from].station,
+                "The services must connect at the same station.");
+        require(gap >= minChange && gap <= maxChange, "Allow 20 to 180 minutes for a change.");
+    }
+}
+
+void State::validate() const {
+    std::set<std::string> names, codes;
+    for (const auto& station : stations) {
+        require(validLabel(station), "Enter a station name of up to 96 UTF-8 bytes.");
+        require(names.insert(folded(station)).second, "This station already exists.");
+    }
+    for (const auto& r : routes) {
+        require(validCode(r.code), "Use 1–12 uppercase letters, numbers or hyphens for the route.");
+        require(codes.insert(r.code).second, "This route code already exists.");
+        require(r.stops.size() >= 2 && r.stops.size() <= 30, "A route needs 2 to 30 stops.");
+        int lastDeparture = -1, lastFare = -1;
+        std::set<std::string> visited;
+        for (const auto& stop : r.stops) {
+            require(std::find(stations.begin(), stations.end(), stop.station) != stations.end(),
+                    "Select an existing station.");
+            require(visited.insert(stop.station).second, "A route cannot repeat a station.");
+            require(stop.arrival > lastDeparture && stop.departure >= stop.arrival &&
+                    stop.departure <= 2880, "Check stop times. Each arrival must follow the last departure.");
+            require(stop.fare > lastFare && stop.fare <= 1000000, "Cumulative fares must increase at each stop.");
+            lastDeparture = stop.departure;
+            lastFare = stop.fare;
+        }
+        const auto& first = r.stops.front();
+        require(first.arrival == 0 && first.departure == 0 && first.fare == 0,
+                "The first stop must start at minute 0 with zero fare.");
+    }
+    std::set<std::pair<std::string, Minute>> timetable;
+    int lastId = 0;
+    for (const auto& service : shifts) {
+        require(service.id > lastId && service.id <= 100000000, "Invalid or duplicate service ID.");
+        lastId = service.id;
+        require(validCode(service.number), "Use 1–12 uppercase letters, numbers or hyphens for the service.");
+        require(service.start > 0 && service.start < 100000000, "Invalid departure date.");
+        require(timetable.emplace(service.number, service.start / day).second,
+                "This service number already runs on this date.");
+        require(codes.count(service.route), "Select an existing route.");
+        require(service.capacity >= 1 && service.capacity <= maxSeats, "Capacity must be 1 to 80.");
+    }
+    lastId = 0;
+    std::set<std::tuple<int,int,int>> occupied;
+    std::set<std::tuple<int,int,int,std::string>> queued;
+    for (const auto& o : orders) {
+        require(o.id > lastId && o.id <= 100000000, "Invalid or duplicate order ID.");
+        lastId = o.id;
+        require(validLabel(o.name), "Enter a passenger name of up to 96 UTF-8 bytes.");
+        require(o.created > 0, "Invalid order time.");
+        checkTrip(*this, o.trip, o.created, o.party);
+        const bool standby = o.status == Status::Waiting || o.status == Status::Withdrawn;
+        require(!standby || (o.trip.size() == 1 && !o.promoted), "Invalid waitlist record.");
+        for (const auto& l : o.trip) {
+            require(int(l.seats.size()) == (standby ? 0 : o.party), "Incorrect number of seats.");
+            std::set<int> distinct;
+            for (int seat : l.seats) {
+                require(seat >= 1 && seat <= shift(l.shift).capacity && distinct.insert(seat).second,
+                        "Invalid or duplicate seat.");
+                if (o.status == Status::Confirmed) {
+                    for (int i = l.from; i < l.to; ++i)
+                        require(occupied.emplace(l.shift, i, seat).second, "Seat conflict on this segment.");
+                }
+            }
+            if (o.status == Status::Waiting)
+                require(queued.emplace(l.shift,l.from,l.to,folded(o.name)).second,
+                        "This passenger is already waiting for this journey.");
+        }
+    }
+}
+} // namespace coach
