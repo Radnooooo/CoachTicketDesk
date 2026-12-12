@@ -78,7 +78,7 @@ void Window::showPage(Page page, const QString& message) {
     auto* canvas = new QWidget;
     canvas->setObjectName("canvas");
     body_ = column(canvas,0,16);
-    body_->setContentsMargins(30,22,30,28);
+    body_->setContentsMargins(23,18,23,26);
     if (store_ && !store_->warning().isEmpty()) {
         auto* l = label(store_->warning(),"error"); l->setWordWrap(true); body_->addWidget(l);
     }
@@ -104,10 +104,12 @@ void Window::showPage(Page page, const QString& message) {
 void Window::header(const QString& title, const QString& subtitle) {
     auto* h = row();
     auto* v = column(nullptr,0,6);
+    v->addStretch();
     v->addWidget(label(title,"title"));
     auto* sub = label(subtitle,"muted");
     sub->setWordWrap(true);
     v->addWidget(sub);
+    v->addStretch();
     h->addLayout(v,1);
     if (page_ == Page::Search) h->addWidget(landscape(),1);
     body_->addLayout(h);

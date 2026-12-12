@@ -188,7 +188,13 @@ QString theme() {
     QLineEdit, QComboBox, QAbstractSpinBox { min-height: 38px; background: white; border: 1px solid #cedcdc;
                   border-radius: 8px; padding: 0 9px; selection-background-color: #087868; }
     QLineEdit:focus, QComboBox:focus, QAbstractSpinBox:focus { border: 1px solid #087868; }
-    QComboBox::drop-down { border: none; width: 25px; }
+    QComboBox::drop-down, QDateEdit::drop-down { border: 0px; width: 23px; subcontrol-position: center right; subcontrol-origin: border; }
+    QComboBox::down-arrow, QDateEdit::down-arrow, QSpinBox::down-arrow, QTimeEdit::down-arrow {
+        image: url(:/resources/down.xpm); width: 10px; height: 6px; }
+    QTimeEdit::up-arrow, QSpinBox::up-arrow { image: url(:/resources/up.xpm); width: 10px; height: 6px; }
+    QTimeEdit::up-button, QTimeEdit::down-button, QSpinBox::up-button, QSpinBox::down-button {
+        border: none; width: 21px; }
+    QPushButton[kind="compact"] { padding: 0 6px; font-size: 13px; }
     QAbstractItemView { background: white; color: #183332; selection-background-color: #d9f2ea; selection-color: #123331; }
     QTableWidget { background: white; border: 1px solid #dce7e6; border-radius: 9px; }
     QHeaderView::section { background: #e6eeed; border: none; color: #446264; font-size: 12px; font-weight: 600; padding: 10px; }

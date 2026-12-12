@@ -41,7 +41,9 @@ public:
     void paintEvent(QPaintEvent*) override {
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
-        p.translate(width()-382,0);
+        const double ratio = std::min(1.0,width()/382.0);
+        p.translate(width()-382*ratio, (1-ratio)*52);
+        p.scale(ratio,ratio);
         const auto fill = [&](const char* color) { p.setPen(Qt::NoPen); p.setBrush(QColor(color)); };
         fill("#ffca77"); p.drawEllipse(235,6,58,58);
         fill("#d2e5e3");

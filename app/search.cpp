@@ -6,12 +6,12 @@ namespace ui {
 void Window::searchPage() {
     header("Find a journey","Compare direct coaches and connections across Scotland.");
     auto* form = panel();
-    auto* v = column(form,18,10);
-    auto* fields = row(nullptr,0,9);
+    auto* v = column(form,16,10);
+    auto* fields = row(nullptr,0,7);
     auto* from = combo(stations(data()),qs(query_.from));
     auto* to = combo(stations(data()),qs(query_.to));
     from->setObjectName("origin"); to->setObjectName("destination");
-    from->setMinimumWidth(102); to->setMinimumWidth(102);
+    from->setMinimumWidth(96); to->setMinimumWidth(96);
     auto* swap = button("","secondary","swap");
     swap->setIcon(icon("swap")); swap->setIconSize({19,19});
     swap->setFixedSize(36,40);
@@ -37,7 +37,7 @@ void Window::searchPage() {
     auto* count = spin(1,maxParty,query_.party);
     count->setObjectName("party");
     fields->addWidget(field("Travel date",date),4);
-    fields->addWidget(field("After",time),3);
+    fields->addWidget(field("Earliest",time),3);
     fields->addWidget(field("Travellers",count),2);
     auto* find = button("Search","primary","search");
     find->setIcon(icon("search","#ffffff"));

@@ -1,0 +1,247 @@
+#include "ui.hpp"
+#include <QCheckBox>
+#include <QHeaderView>
+#include <algorithm>
+
+namespace ui {
+namespace {
+QWidget* control(QPushButton* b) {
+    b->setProperty("kind","compact");
+    auto* w = new QWidget;
+    auto* h = row(w,5);
+    h->addWidget(b);
+    return w;
+}
+QLineEdit* codeInput(const QString& value) {
+    auto* edit = new QLineEdit(value);
+    edit->setPlaceholderText("e.g. C101");
+    edit->setMaxLength(12);
+    return edit;
+}
+}
+void Window::dashboard() {
+    header("Operations overview","Local station inventory and ticket management.");
+    auto* stats = row();
+    const auto& d = data();
+    for (const auto& metric : std::vector<std::pair<QString,int>>{
+             {"Stations",int(d.stations.size())},{"Routes",int(d.routes.size())},
+             {"Services",int(d.shifts.size())},{"Orders",int(d.orders.size())}}) {
+        auto* card = panel();
+        auto* layout = column(card,18,8);
+        layout->addWidget(label(metric.first,"muted"));
+        layout->addWidget(label(QString::number(metric.second),"time"));
+        stats->addWidget(card);
+    }
+    body_->addLayout(stats);
+    auto* actions = row();
+    auto* create = button("Add service","primary","newService");
+    auto* route = button("Create route");
+    auto* station = button("Add station");
+    connect(create,&QPushButton::clicked,this,[=]{ editShift(); });
+    connect(route,&QPushButton::clicked,this,[=]{ editRoute(); });
+    connect(station,&QPushButton::clicked,this,[=]{ editStation(); });
+    actions->addWidget(create); actions->addWidget(route); actions->addWidget(station); actions->addStretch();
+    body_->addLayout(actions);
+    if (store_) {
+        auto* path = label("Saved on this device\n"+store_->path(),"muted");
+        path->setWordWrap(true);
+        path->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        body_->addWidget(path);
+    }
+}
+void Window::manageStations() {
+    header("Stations","Renaming a station updates all routes that use it.");
+    auto* add = button("Add station","primary","newStation");
+    connect(add,&QPushButton::clicked,this,[=]{ editStation(); });
+    body_->addWidget(add,0,Qt::AlignLeft);
+    auto* t = table({"Station","Routes","Action"},int(data().stations.size()),0);
+    int i = 0;
+    for (const auto& name : stations(data())) {
+        int routes = 0;
+        for (const auto& r : data().routes)
+            for (const auto& stop : r.stops) if (qs(stop.station)==name) ++routes;
+        cells(t,i,{name,QString::number(routes)});
+        auto* edit = button("Rename");
+        connect(edit,&QPushButton::clicked,this,[=]{ editStation(name); });
+        t->setCellWidget(i++,2,control(edit));
+    }
+    t->setMinimumHeight(500);
+    body_->addWidget(t);
+}
+void Window::editStation(QString previous) {
+    auto* input = new QLineEdit(previous);
+    input->setObjectName("stationName");
+    input->setMaxLength(96);
+    formDialog(this,previous.isEmpty()?"Add station":"Rename station","Save",[&](QVBoxLayout* v){
+        v->addWidget(field("Station name",input));
+    },[&]{
+        const auto name = str(input->text());
+        desk_.station(name,str(previous));
+        if (query_.from == str(previous)) query_.from = name;
+        if (query_.to == str(previous)) query_.to = name;
+        showPage(Page::Stations,"Station saved.");
+    });
+}
+void Window::manageRoutes() {
+    header("Routes","Each route can run on multiple dates. Duplicate a scheduled route to change its stops.");
+    auto* add = button("Create route","primary","newRoute");
+    connect(add,&QPushButton::clicked,this,[=]{ editRoute(); });
+    body_->addWidget(add,0,Qt::AlignLeft);
+    for (const auto& r : data().routes) {
+        auto* card = panel();
+        auto* h = row(card,14);
+        auto* v = column(nullptr,0,6);
+        v->addWidget(label(qs(r.code)+"    "+duration(r.stops.back().arrival)+"    "+money(r.stops.back().fare),"strong"));
+        QStringList names;
+        for (const auto& stop : r.stops) names << qs(stop.station);
+        auto* path = label(names.join("   →   "),"muted"); path->setWordWrap(true);
+        v->addWidget(path);
+        h->addLayout(v,1);
+        auto* edit = button("View / edit");
+        connect(edit,&QPushButton::clicked,this,[=]{ editRoute(qs(r.code)); });
+        h->addWidget(edit);
+        body_->addWidget(card);
+    }
+}
+void Window::editRoute(QString previous) {
+    Route old;
+    bool locked = false;
+    if (!previous.isEmpty()) {
+        old = data().route(str(previous));
+        for (const auto& s : data().shifts) if (s.route==old.code) locked = true;
+    }
+    auto* code = codeInput(locked ? "" : previous);
+    code->setObjectName("routeCode");
+    auto* stops = table({"Station","Arrival (min)","Depart (min)","Fare (pence)"},0,0);
+    stops->setMinimumSize(650,310);
+    stops->setObjectName("stopTable");
+    auto append = [=](const Stop& t){
+        int i = stops->rowCount();
+        if (i>=30) return;
+        stops->insertRow(i);
+        stops->setCellWidget(i,0,combo(stations(data()),qs(t.station)));
+        stops->setCellWidget(i,1,spin(0,2880,t.arrival));
+        stops->setCellWidget(i,2,spin(0,2880,t.departure));
+        stops->setCellWidget(i,3,spin(0,1000000,t.fare));
+        if (!i) for (int col=1; col<=3; ++col) stops->cellWidget(i,col)->setEnabled(false);
+        stops->scrollToBottom();
+    };
+    auto value = [=](int i,int col){ return static_cast<QSpinBox*>(stops->cellWidget(i,col))->value(); };
+    if (old.stops.empty()) {
+        const auto names = stations(data());
+        append({names.value(0).toStdString(),0,0,0});
+        append({names.value(1).toStdString(),60,60,1000});
+    } else for (const auto& t : old.stops) append(t);
+    formDialog(this,locked?"Duplicate "+previous:previous.isEmpty()?"Create route":"Edit route",
+               locked?"Save as new route":"Save route",[&](QVBoxLayout* v){
+        v->addWidget(field(locked?"New route code (the original has scheduled services)":"Route code",code));
+        v->addWidget(label("Enter cumulative minutes and fares from the first station.","muted"));
+        v->addWidget(stops);
+        auto* add = button("Add stop","secondary","addStop");
+        auto* remove = button("Remove last");
+        connect(add,&QPushButton::clicked,stops,[=]{
+            const int last = stops->rowCount()-1, t = value(last,2)+30;
+            append({"",t,t,value(last,3)+500});
+        });
+        connect(remove,&QPushButton::clicked,stops,[=]{
+            if (stops->rowCount()>2) stops->removeRow(stops->rowCount()-1);
+        });
+        auto* h = row(); h->addWidget(add); h->addWidget(remove); h->addStretch(); v->addLayout(h);
+    },[&]{
+        Route result{str(code->text().toUpper()),{}};
+        for (int i=0; i<stops->rowCount(); ++i) {
+            auto* stop = static_cast<QComboBox*>(stops->cellWidget(i,0));
+            result.stops.push_back({str(stop->currentText()),value(i,1),value(i,2),value(i,3)});
+        }
+        desk_.route(result,locked?"":str(previous));
+        showPage(Page::Routes,"Route saved.");
+    });
+}
+void Window::shifts() {
+    header("Services","Browse by departure date, service number or terminal. Booked figures show peak segment occupancy.");
+    auto* h = row();
+    auto* date = new QDateEdit(shiftDay_);
+    date->setCalendarPopup(true); date->setDisplayFormat("dd MMM yyyy");
+    date->setObjectName("serviceDate");
+    auto* all = new QCheckBox("All dates");
+    all->setObjectName("allDates");
+    auto* filter = new QLineEdit(shiftFilter_);
+    filter->setPlaceholderText("Service number or terminal");
+    filter->setObjectName("serviceFilter");
+    auto* find = button("Filter","secondary","filterServices");
+    auto* add = button("Add service","primary","newService");
+    h->addWidget(date); h->addWidget(all); h->addWidget(filter,1); h->addWidget(find); h->addSpacing(10); h->addWidget(add);
+    body_->addLayout(h);
+    auto* t = table({"Service","Date","Time","Route","Duration","Booked","Status","Action"},0,3);
+    t->setObjectName("services");
+    t->setMinimumHeight(522);
+    body_->addWidget(t);
+    auto update = [=]{
+        shiftDay_ = date->date();
+        shiftFilter_ = filter->text().trimmed();
+        date->setDisabled(all->isChecked());
+        t->setRowCount(0);
+        auto sorted = data().shifts;
+        std::sort(sorted.begin(),sorted.end(),[](const Shift& a, const Shift& b){ return a.start<b.start; });
+        const auto now = now_();
+        for (const auto& s : sorted) {
+            const auto& line = data().stops(s.id);
+            const auto dest = qs(line.back().station);
+            if (!all->isChecked() && dateOf(s.start)!=shiftDay_) continue;
+            if (!qs(s.number).contains(shiftFilter_,Qt::CaseInsensitive) && !dest.contains(shiftFilter_,Qt::CaseInsensitive)) continue;
+            int peak = 0;
+            for (int n=0; n+1<int(line.size()); ++n) peak = std::max(peak,booked(data(),s.id,n));
+            const int i=t->rowCount();
+            t->insertRow(i);
+            QString status = qs(statusText(s,now));
+            if (s.start>now && available(data(),{s.id,0,int(line.size())-1,{}}).empty()) status = "Full route sold out";
+            cells(t,i,{qs(s.number),dateOf(s.start).toString("dd MMM yy"),timeText(s.start),
+                      qs(line.front().station)+" → "+dest,duration(line.back().arrival),
+                      QString("%1 / %2").arg(peak).arg(s.capacity),status});
+            auto* edit = button("Edit");
+            edit->setEnabled(s.start>now);
+            connect(edit,&QPushButton::clicked,this,[=]{ editShift(s.id); });
+            t->setCellWidget(i,7,control(edit));
+        }
+    };
+    connect(date,&QDateEdit::dateChanged,t,update);
+    connect(all,&QCheckBox::toggled,t,update);
+    connect(find,&QPushButton::clicked,t,update);
+    connect(filter,&QLineEdit::returnPressed,t,update);
+    connect(add,&QPushButton::clicked,this,[=]{ editShift(); });
+    update();
+}
+void Window::editShift(int id) {
+    const auto shift = id ? data().shift(id) : Shift{0,{}, {},at(shiftDay_,QTime(9,0)),32};
+    auto* number = codeInput(qs(shift.number));
+    number->setObjectName("serviceNumber");
+    QStringList codes;
+    for (const auto& r : data().routes) codes << qs(r.code);
+    auto* line = combo(codes,qs(shift.route));
+    auto* date = new QDateEdit(dateOf(shift.start));
+    date->setCalendarPopup(true); date->setDisplayFormat("dd MMM yyyy");
+    date->setMinimumDate(dateOf(now_()));
+    auto* time = new QTimeEdit(timeOf(shift.start));
+    time->setDisplayFormat("HH:mm");
+    auto* capacity = spin(1,maxSeats,shift.capacity);
+    capacity->setObjectName("capacity");
+    bool locked = false;
+    for (const auto& o : data().orders) for (const auto& l : o.trip) if (l.shift==id) locked = true;
+    formDialog(this,id?"Edit service":"Add service","Save service",[&](QVBoxLayout* v){
+        v->addWidget(field("Service number",number));
+        v->addWidget(field("Route",line));
+        auto* h = row(); h->addWidget(field("Departure date",date)); h->addWidget(field("Time",time));
+        v->addLayout(h);
+        v->addWidget(field("Seat capacity",capacity));
+        if (locked) {
+            number->setDisabled(true); line->setDisabled(true); date->setDisabled(true); time->setDisabled(true);
+            v->addWidget(label("Existing orders lock this service’s route and departure.","muted"));
+        }
+    },[&]{
+        desk_.schedule({id,str(number->text().toUpper()),str(line->currentText()),
+                        at(date->date(),time->time()),capacity->value()},now_());
+        shiftDay_ = date->date(); shiftFilter_.clear();
+        showPage(Page::Shifts,"Service saved.");
+    });
+}
+} // namespace ui
