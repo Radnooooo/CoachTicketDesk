@@ -1,5 +1,7 @@
 # CoachTicketDesk
 
+[Version history](docs/versions.md) · [Design and comparison](docs/design.md) · [Test record](docs/tests.md)
+
 Plan a coach journey, reserve the same seat across consecutive stops and manage departures from one desktop. The application uses C++17, Qt 6 Widgets and local files. The timetable, names and sterling prices are fictional. There is no network booking or payment.
 
 ![Passenger view of direct and connecting journeys](docs/images/journeys.png)
@@ -42,7 +44,7 @@ Alternatively configure with `-DCOACH_CORE_ONLY=ON` in a separate build director
 
 ## Try it
 
-1. The first launch opens tomorrow's Edinburgh to Aberdeen timetable. Select **Lowest price** and two travellers. The T14 and N25 coaches connect in Dundee. Review the two seat tabs, enter a lead name and confirm. The order appears in **My bookings**.
+1. The first launch opens tomorrow's Edinburgh to Aberdeen timetable. Select **Lowest price** and two travellers. The T14 and N25 coaches connect in Dundee. Select **Sit together**, **Window seats** or **Aisle seats**. Review the two seat tabs, enter a lead name and confirm. The order appears in **My bookings**.
 2. Look up the same name and refund before the first boarding time. Both legs are released together.
 3. On the initial sample timetable, X42 is sold out. Join its list or look up **Sam** in **Waiting list**. Refund **Alex** under **All bookings**. Sam moves into a confirmed booking before later requests.
 4. In **Services**, filter by C101 or Aberdeen. Select **All dates** to see past departures. Add stations, create an ordered route with cumulative times and fares, then schedule a future service.

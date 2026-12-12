@@ -15,6 +15,8 @@ if(BUILD_TESTING)
   add_executable(core_checks tests/core.cpp)
   target_link_libraries(core_checks PRIVATE coach_core)
   add_test(NAME core COMMAND core_checks)
+  add_executable(coach_compare tests/compare.cpp)
+  target_link_libraries(coach_compare PRIVATE coach_core)
 endif()
 
 option(COACH_CORE_ONLY "Build standard C++ model and tests without Qt" OFF)

@@ -33,3 +33,7 @@ Run CTest from a clean build as described in the README. The core suite uses a f
 | 27 | Launch with --smoke | Visible window with a bookable result | Startup test exited successfully |
 
 Test source files cover multiple assertions per case. The table groups related checks. No live passenger data is used.
+
+## v2 regression checks
+
+The core suite passed 42 checks. With seats 1 and 4 occupied, an adjacent pair was expected at 5 and 6 and selected there. A window request returned 5 and 8. An aisle request returned 2 and 3. The four-person recommendation occupied a whole row. Seven free seats yielded seven selections and an eight-person request yielded none. In the GUI, moving one day forward and back preserved the route, the direct-only filter returned three options and choosing aisle seats checked 2 and 3. The 960 × 640 search view wrapped into two rows.

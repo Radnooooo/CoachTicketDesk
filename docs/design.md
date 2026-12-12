@@ -33,3 +33,17 @@ A command modifies a candidate state. Validation checks references, stop bounds,
 The authoritative snapshot is UTF-8 JSON in `data/desk.json` under the operating system's per-user application data directory. A Qt lock prevents two writers. A validated prior snapshot is copied to `previous.json`. QSaveFile commits replacements atomically. If loading fails, recovery requires confirmation and preserves a damaged primary file before replacing it. The backup can be one transaction behind. The read-only projections `shifts.csv` and `waitlist.csv` are regenerated on save and load. An export failure produces a warning without reversing an already committed JSON transaction. Do not edit the CSVs as inputs.
 
 Passenger and operations views are local workflows, not authorization boundaries. The application has no user accounts and stores no passwords. Passenger names and trip details are readable to the operating system account. Do not enter sensitive personal information.
+
+## Group seats and reproducible comparison
+
+The four-seat row is arranged as two pairs and an aisle. For a group, the planner considers up to 16 subsets of each row. It keeps the best partial plan per traveller count, preferring fewer rows, then more intact pairs, then a lower combined strategy rank. Adjacent seats cannot be promised if the vehicle is fragmented. Window and aisle modes stably move the requested seats to the front of the selected strategy's ranking. A preference is optional. The user can always inspect and change the selected seats before confirming.
+
+Run `build/coach_compare` (Windows `build/Release/coach_compare.exe`) for an in-memory comparison. Seed 7719 drives 50 independent fictitious services with 12 seats, 8 segments and 55 single-rider requests each. Origin indices are sampled uniformly by remainder, followed by a downstream destination. Long journeys span at least four segments. No refunds or queues are included. The time covers the complete test loop including validation and copying. One Apple Silicon release run gave these results.
+
+| Method | Sold / 2,750 | Long trips sold / 799 | Seat segments used / 4,800 | Elapsed ms |
+| --- | ---: | ---: | ---: | ---: |
+| First fit | 1,666 | 374 | 3,991 | 26.89 |
+| Best fit | 1,668 | 372 | 4,003 | 17.65 |
+| Reduce fragmentation | 1,668 | 372 | 4,003 | 17.62 |
+
+Both run-aware methods sold two additional tickets and used twelve more seat segments, while accepting two fewer long trips. The matching totals do not imply equivalent algorithms. Timings vary by machine and run order. These synthetic results cannot establish a universal winner.
