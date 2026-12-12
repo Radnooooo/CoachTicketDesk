@@ -27,3 +27,11 @@ The repository records AI-assisted implementation and verification. It makes no 
 | Distinguish low network occupancy from a single overloaded segment | Group by service start date, count boardings and occupied seat segments, rank individual services by peak load and inspect a selected coach. |
 | Make standby pressure actionable | Show groups and passengers still waiting. Exclude expired and withdrawn requests. Identify the busiest segment and suggest reviewing capacity when demand is unmet. |
 | Share aggregate results without passenger details | Export the selected day as a CSV and verify counts after sales, refunds and promotions. No passenger identifier or name is exported. |
+
+## v4.0.0 • Service disruptions and travel documents
+
+| Requirement raised after v3 | How to verify |
+| --- | --- |
+| Prevent cancellations from silently invalidating existing tickets | Preview affected bookings and waitlist groups before cancelling. Block an already started journey. Close sales and preserve original orders as a visible history. |
+| Give affected passengers a choice | Offer viable replacements for the same endpoints and entire group with a fare difference, or refund. Recheck the complete replacement before saving. |
+| Make ticket details usable away from the desk | Export a confirmed ticket with passenger, reference, itinerary, seat numbers and group fare. Expired or superseded tickets cannot be exported. |

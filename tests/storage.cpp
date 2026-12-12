@@ -18,6 +18,12 @@ int main(int argc, char** argv) {
             auto s = store.load(dayOne);
             require(dateOf(s.shift(1).start) == QDate(2027,1,1), "Year rollover");
             require(encode(decode(encode(s))) == encode(s),"JSON round trip");
+            Desk interrupted(s,[](const State&){});
+            interrupted.cancel(5,at(dayOne));
+            int newId = interrupted.rebook(7,alternatives(interrupted.data(),7,at(dayOne)).at(0),at(dayOne));
+            auto restored=decode(encode(interrupted.data()));
+            require(restored.shift(5).cancelled && restored.order(7).replacement==newId &&
+                    restored.order(8).status==Status::Closed,"Disruption history round trip");
             bool blocked = false;
             try { Storage again(dir); } catch (const Error&) { blocked = true; }
             require(blocked,"Second instance must not write");

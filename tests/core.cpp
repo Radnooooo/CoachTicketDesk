@@ -115,6 +115,50 @@ void statistics() {
     const auto after = report(s,now,now);
     ok(after.revenue==1300 && after.waiting==0 && after.occupied==3,"promotion and refund change totals together");
 }
+void disruptions() {
+    bool fail=false;
+    Desk desk(fixture(),[&](const State&){if(fail) throw Error("Write failed");});
+    const auto& s=desk.data();
+    const Leg ab{1,0,1,{}}, bc{2,0,1,{}};
+    int id=desk.buy({ab,bc},1,"Ada",now);
+    int wait=desk.join(bc,1,"Bea",now);
+    desk.buy({ab},1,"Ben",now);
+    int other=desk.join(ab,1,"New",now);
+    auto preview=impact(s,2,now);
+    ok(preview.bookings==1 && preview.waiting==1 && !s.shift(2).cancelled,"cancellation preview is read only");
+    rejects([&]{desk.cancel(2,now+10);},"protect in-progress connection");
+    fail=true;
+    rejects([&]{desk.cancel(2,now);},"cancellation write failure");
+    ok(!s.shift(2).cancelled && s.order(id).status==Status::Confirmed,"no partial cancellation");
+    fail=false;
+    desk.cancel(2,now);
+    ok(s.shift(2).cancelled && s.order(id).status==Status::Disrupted && s.order(wait).status==Status::Closed,
+       "close queue and preserve disrupted ticket");
+    ok(s.order(other).promoted,"release other leg for its waiting list");
+    rejects([&]{desk.cancel(2,now);},"no repeated cancellation");
+    rejects([&]{desk.buy({bc},1,"Ada",now);},"block sales on cancelled services");
+    rejects([&]{desk.join(bc,1,"Bo",now);},"block standby on cancelled services");
+    ok(alternatives(s,id,now).empty(),"no unrealistic replacement with insufficient inventory");
+    const int spare=desk.schedule({0,"X5","R1",now+5,1},now);
+    auto trip=alternatives(s,id,now).at(0);
+    ok(trip.front().shift==spare,"valid direct replacement offered");
+    int rival=desk.buy(trip,1,"Other",now);
+    rejects([&]{desk.rebook(id,trip,now);},"replacement sold before confirmation");
+    ok(s.order(id).status==Status::Disrupted,"lost seat leaves original unresolved");
+    desk.refund(rival,now);
+    rejects([&]{desk.rebook(id,{ab},now);},"replacement must preserve endpoints");
+    fail=true;
+    rejects([&]{desk.rebook(id,trip,now);},"rebooking write failure");
+    ok(s.order(id).status==Status::Disrupted && booked(s,spare,0)==0,"no partial rebooking");
+    fail=false;
+    int replacement=desk.rebook(id,trip,now);
+    ok(s.order(id).replacement==replacement && s.order(replacement).name=="Ada" &&
+       s.order(replacement).status==Status::Confirmed,"replacement history linked");
+    rejects([&]{desk.rebook(id,trip,now);},"old record cannot be reused");
+    desk.cancel(spare,now);
+    desk.refund(replacement,now+day);
+    ok(s.order(replacement).status==Status::Refunded,"honour involuntary refund after original time");
+}
 void administration() {
     bool fail = false;
     Desk shop(fixture(),[&](const State&){ if(fail) throw Error("disk full"); });
@@ -137,7 +181,7 @@ void administration() {
 } // namespace
 int main() {
     try {
-        sales(); planning(); groups(); statistics(); administration();
+        sales(); planning(); groups(); statistics(); disruptions(); administration();
         std::cout << checks << " checks passed\n";
     } catch (const std::exception& e) { std::cerr << "FAIL  " << e.what() << '\n'; return 1; }
 }

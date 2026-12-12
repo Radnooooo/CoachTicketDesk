@@ -11,7 +11,7 @@ namespace coach {
 namespace {
 using Object = QJsonObject;
 using Array = QJsonArray;
-const QStringList statuses{"confirmed","waiting","refunded","withdrawn"};
+const QStringList statuses{"confirmed","waiting","refunded","withdrawn","disrupted","rebooked","closed"};
 int number(QJsonValue value) {
     const int result = value.toInt(std::numeric_limits<int>::min());
     require(result != std::numeric_limits<int>::min(), "Missing or invalid integer in data file.");
@@ -44,7 +44,8 @@ QString csv(QString value) {
 State parse(const QByteArray& bytes, Minute offset) {
     QJsonParseError error;
     const auto root = QJsonDocument::fromJson(bytes,&error).object();
-    require(error.error == QJsonParseError::NoError && number(root["schema"]) == 1,
+    const int schema = root["schema"].toInt();
+    require(error.error == QJsonParseError::NoError && (schema == 1 || schema == 2),
             "Unreadable or unsupported ticket file.");
     State state;
     for (const auto item : array(root["stations"])) state.stations.push_back(string(item));
@@ -60,15 +61,16 @@ State parse(const QByteArray& bytes, Minute offset) {
     }
     for (const auto item : array(root["shifts"])) {
         auto v = item.toObject();
+        require(schema==1 || v["cancelled"].isBool(),"Invalid service status.");
         state.shifts.push_back({number(v["id"]),string(v["number"]),string(v["route"]),
-                                number(v["start"])+offset,number(v["capacity"])});
+                                number(v["start"])+offset,number(v["capacity"]),schema==2 && v["cancelled"].toBool()});
     }
     for (const auto item : array(root["orders"])) {
         auto v = item.toObject();
         const auto status = statuses.indexOf(v["status"].toString());
-        require(status >= 0 && v["promoted"].isBool(), "Invalid booking status.");
+        require(status >= 0 && (schema==2 || status<4) && v["promoted"].isBool(), "Invalid booking status.");
         Order o{number(v["id"]),string(v["name"]),number(v["party"]),
-                number(v["created"])+offset,{},Status(status),v["promoted"].toBool()};
+                number(v["created"])+offset,{},Status(status),v["promoted"].toBool(),schema==2?number(v["replacement"]):0};
         for (const auto part : array(v["trip"])) {
             auto l = part.toObject();
             Leg leg{number(l["shift"]),number(l["from"]),number(l["to"]),{}};
@@ -113,7 +115,7 @@ QByteArray encode(const State& s) {
     }
     for (const auto& v : s.shifts)
         shifts.append(Object{{"id",v.id},{"number",qs(v.number)},{"route",qs(v.route)},
-                             {"start",int(v.start)},{"capacity",v.capacity}});
+                             {"start",int(v.start)},{"capacity",v.capacity},{"cancelled",v.cancelled}});
     for (const auto& o : s.orders) {
         Array trip;
         for (const auto& l : o.trip) {
@@ -122,9 +124,9 @@ QByteArray encode(const State& s) {
             trip.append(Object{{"shift",l.shift},{"from",l.from},{"to",l.to},{"seats",seats}});
         }
         orders.append(Object{{"id",o.id},{"name",qs(o.name)},{"party",o.party},{"created",int(o.created)},
-                             {"trip",trip},{"status",statuses.at(int(o.status))},{"promoted",o.promoted}});
+                             {"trip",trip},{"status",statuses.at(int(o.status))},{"promoted",o.promoted},{"replacement",o.replacement}});
     }
-    return QJsonDocument(Object{{"schema",1},{"stations",stations},{"routes",routes},
+    return QJsonDocument(Object{{"schema",2},{"stations",stations},{"routes",routes},
                                 {"shifts",shifts},{"orders",orders}}).toJson();
 }
 
@@ -185,14 +187,14 @@ State Storage::recover() {
 void Storage::projections(const State& s) {
     warning_.clear();
     try {
-        QString shifts = "id,date,number,departure,origin,terminal,journey_minutes,capacity,booked_peak\n";
+        QString shifts = "id,date,number,departure,origin,terminal,journey_minutes,capacity,booked_peak,cancelled\n";
         for (const auto& v : s.shifts) {
             const auto& stops = s.stops(v.id);
             int peak = 0;
             for (int i = 0; i+1 < int(stops.size()); ++i) peak = std::max(peak,booked(s,v.id,i));
             shifts += QStringList{QString::number(v.id),dateOf(v.start).toString(Qt::ISODate),qs(v.number),
                      timeOf(v.start).toString("HH:mm"),csv(qs(stops.front().station)),csv(qs(stops.back().station)),
-                     QString::number(stops.back().arrival),QString::number(v.capacity),QString::number(peak)}.join(',') + "\n";
+                     QString::number(stops.back().arrival),QString::number(v.capacity),QString::number(peak),v.cancelled?"yes":"no"}.join(',') + "\n";
         }
         QString queue = "order_id,shift_id,passenger,from_stop,to_stop,party\n";
         for (const auto& o : s.orders) if (o.status == Status::Waiting) {

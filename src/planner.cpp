@@ -20,10 +20,12 @@ int booked(const State& state, int shiftId, int segment) {
 }
 
 std::string statusText(const Shift& s, Minute now) {
+    if (s.cancelled) return "Cancelled";
     return s.start <= now ? "This shift has departed" : "Scheduled";
 }
 
 std::vector<int> available(const State& state, const Leg& request, Strategy strategy) {
+    if (state.shift(request.shift).cancelled) return {};
     const int end = int(state.stops(request.shift).size()) - 1;
     require(request.from >= 0 && request.from < request.to && request.to <= end, "Invalid journey segment.");
     const int capacity = state.shift(request.shift).capacity;
@@ -65,7 +67,7 @@ Results search(const State& s, const Query& q, Minute now) {
     std::map<std::string, Trip> finalLegs;
     Results results;
     for (const auto& service : s.shifts) {
-        if (service.capacity < q.party) continue;
+        if (service.cancelled || service.capacity < q.party) continue;
         const auto& stops = s.stops(service.id);
         for (int i = 0; i + 1 < int(stops.size()); ++i) {
             const auto time = service.start + stops[i].departure;

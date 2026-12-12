@@ -33,6 +33,7 @@ struct Shift {
     std::string number, route;
     Minute start = 0;
     int capacity = 0;
+    bool cancelled = false;
 };
 struct Leg {
     int shift = 0;
@@ -40,7 +41,7 @@ struct Leg {
     std::vector<int> seats;
 };
 using Trip = std::vector<Leg>;
-enum class Status { Confirmed, Waiting, Refunded, Withdrawn };
+enum class Status { Confirmed, Waiting, Refunded, Withdrawn, Disrupted, Rebooked, Closed };
 enum class Strategy { FirstFit, BestFit, LowFragmentation };
 enum class Preference { Together, Window, Aisle, Any };
 enum class Sort { Earliest, Cheapest, FewestChanges };
@@ -52,6 +53,7 @@ struct Order {
     Trip trip;
     Status status = Status::Confirmed;
     bool promoted = false;
+    int replacement = 0;
 };
 struct State {
     std::vector<std::string> stations;
@@ -79,6 +81,12 @@ struct Results {
     std::vector<Trip> standby; // full direct services, never sold as recommendations
 };
 
+struct Impact {
+    int bookings = 0, travellers = 0, groups = 0, waiting = 0;
+};
+Impact impact(const State&, int shiftId, Minute now);
+std::vector<Trip> alternatives(const State&, int orderId, Minute now);
+bool sameEndpoints(const State&, const Trip& a, const Trip& b);
 void require(bool ok, const std::string& message);
 void checkTrip(const State&, const Trip&, Minute now, int party);
 bool overlaps(const Leg&, const Leg&);
@@ -101,6 +109,8 @@ public:
     int join(Leg leg, int party, const std::string& name, Minute now);
     std::vector<int> refund(int id, Minute now);
     void withdraw(int id, Minute now);
+    Impact cancel(int shiftId, Minute now);
+    int rebook(int id, Trip replacement, Minute now);
 private:
     State state_;
     Save save_;

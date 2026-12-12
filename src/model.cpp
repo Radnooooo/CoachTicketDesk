@@ -55,13 +55,14 @@ int State::fare(const Trip& trip) const {
     return total;
 }
 
-void checkTrip(const State& s, const Trip& trip, Minute now, int party) {
+static void validateTrip(const State& s, const Trip& trip, Minute now, int party, bool historical) {
     require(party >= 1 && party <= maxParty, "Choose between 1 and 8 passengers.");
     require(trip.size() == 1 || trip.size() == 2, "Choose a direct journey or one change.");
     for (const auto& leg : trip) {
         const auto& line = s.stops(leg.shift);
         require(leg.from >= 0 && leg.to > leg.from && leg.to < int(line.size()),
                 "Choose two stops in travel order.");
+        require(historical || !s.shift(leg.shift).cancelled, "This service was cancelled.");
         require(s.depart(leg) > now, "This shift has departed");
         require(s.shift(leg.shift).capacity >= party, "The group exceeds coach capacity.");
     }
@@ -75,6 +76,10 @@ void checkTrip(const State& s, const Trip& trip, Minute now, int party) {
                 "The services must connect at the same station.");
         require(gap >= minChange && gap <= maxChange, "Allow 20 to 180 minutes for a change.");
     }
+}
+
+void checkTrip(const State& s, const Trip& trip, Minute now, int party) {
+    validateTrip(s,trip,now,party,false);
 }
 
 void State::validate() const {
@@ -118,13 +123,26 @@ void State::validate() const {
     lastId = 0;
     std::set<std::tuple<int,int,int>> occupied;
     std::set<std::tuple<int,int,int,std::string>> queued;
+    std::set<int> replacements;
     for (const auto& o : orders) {
         require(o.id > lastId && o.id <= 100000000, "Invalid or duplicate order ID.");
         lastId = o.id;
         require(validLabel(o.name), "Enter a passenger name of up to 96 UTF-8 bytes.");
         require(o.created > 0, "Invalid order time.");
-        checkTrip(*this, o.trip, o.created, o.party);
-        const bool standby = o.status == Status::Waiting || o.status == Status::Withdrawn;
+        const bool historical = o.status!=Status::Confirmed && o.status!=Status::Waiting;
+        validateTrip(*this, o.trip, o.created, o.party, historical);
+        const bool standby = o.status == Status::Waiting || o.status == Status::Withdrawn || o.status == Status::Closed;
+        if (o.status==Status::Disrupted || o.status==Status::Rebooked || o.status==Status::Closed)
+            require(std::any_of(o.trip.begin(),o.trip.end(),[&](const Leg& l){return shift(l.shift).cancelled;}),
+                    "A disrupted booking must reference a cancelled service.");
+        if (o.status==Status::Rebooked) {
+            const auto& next = order(o.replacement);
+            require(next.id>o.id && next.party==o.party && next.name==o.name && !next.trip.empty() &&
+                    next.status!=Status::Waiting && next.status!=Status::Closed && next.status!=Status::Withdrawn &&
+                    replacements.insert(next.id).second, "Invalid replacement order.");
+            validateTrip(*this,next.trip,next.created,next.party,true);
+            require(sameEndpoints(*this,o.trip,next.trip),"A replacement must preserve the original journey.");
+        } else require(o.replacement==0, "Unexpected replacement reference.");
         require(!standby || (o.trip.size() == 1 && !o.promoted), "Invalid waitlist record.");
         for (const auto& l : o.trip) {
             require(int(l.seats.size()) == (standby ? 0 : o.party), "Incorrect number of seats.");

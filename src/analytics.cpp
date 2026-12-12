@@ -8,7 +8,7 @@ DailyReport report(const State& s, Minute date, Minute now) {
     DailyReport result;
     std::unordered_map<int,size_t> byId;
     for (const auto& shift : s.shifts) {
-        if (shift.start/day != date/day) continue;
+        if (shift.cancelled || shift.start/day != date/day) continue;
         const auto segments = s.stops(shift.id).size()-1;
         byId[shift.id] = result.services.size();
         ServiceLoad load;

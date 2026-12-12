@@ -61,6 +61,7 @@ void Desk::route(Route value, const std::string& previous) {
     commit(std::move(next));
 }
 int Desk::schedule(Shift value, Minute now) {
+    require(!value.cancelled, "Use the service cancellation command.");
     require(value.start > now, "Choose a future departure.");
     State next = state_;
     if (!value.id) {
@@ -68,6 +69,7 @@ int Desk::schedule(Shift value, Minute now) {
         next.shifts.push_back(value);
     } else {
         const auto& old = state_.shift(value.id);
+        require(!old.cancelled, "Cancelled services are closed.");
         require(old.start > now, "This shift has departed");
         for (const auto& order : state_.orders)
             for (const auto& leg : order.trip)
@@ -111,8 +113,8 @@ int Desk::join(Leg leg, int party, const std::string& name, Minute now) {
 std::vector<int> Desk::refund(int id, Minute now) {
     State next = state_;
     auto& order = editOrder(next, id);
-    require(order.status == Status::Confirmed, "Only a confirmed ticket can be refunded.");
-    require(next.depart(order.trip.front()) > now, "This shift has departed");
+    require(order.status == Status::Confirmed || order.status == Status::Disrupted, "This ticket cannot be refunded.");
+    require(order.status == Status::Disrupted || next.depart(order.trip.front()) > now, "This shift has departed");
     order.status = Status::Refunded;
     auto promoted = promote(next, now);
     commit(std::move(next));
@@ -125,5 +127,39 @@ void Desk::withdraw(int id, Minute now) {
     require(next.depart(order.trip.front()) > now, "This shift has departed");
     order.status = Status::Withdrawn;
     commit(std::move(next));
+}
+Impact Desk::cancel(int shiftId, Minute now) {
+    const auto affected = impact(state_,shiftId,now);
+    State next = state_;
+    for (auto& service : next.shifts) if (service.id==shiftId) service.cancelled=true;
+    for (auto& o : next.orders) {
+        for (const auto& leg : o.trip) if (leg.shift==shiftId) {
+            if (o.status==Status::Confirmed) o.status=Status::Disrupted;
+            if (o.status==Status::Waiting) o.status=Status::Closed;
+        }
+    }
+    // Release all legs of disrupted tickets before processing other coaches.
+    promote(next,now);
+    commit(std::move(next));
+    return affected;
+}
+
+int Desk::rebook(int id, Trip replacement, Minute now) {
+    const auto& original = state_.order(id);
+    require(original.status==Status::Disrupted,"Only a disrupted booking can be replaced.");
+    checkTrip(state_,replacement,now,original.party);
+    require(sameEndpoints(state_,original.trip,replacement),"Choose the original boarding and destination stations.");
+    State next = state_;
+    auto& old = editOrder(next,id);
+    const int reference = nextOrder(next);
+    for (auto& l : replacement) {
+        l.seats = recommendSeats(next,l,old.party,Strategy::LowFragmentation,Preference::Together);
+        require(!l.seats.empty(),"This option is no longer available for the entire group.");
+    }
+    old.status = Status::Rebooked;
+    old.replacement = reference;
+    next.orders.push_back({reference,original.name,original.party,now,std::move(replacement),Status::Confirmed,false});
+    commit(std::move(next));
+    return reference;
 }
 } // namespace coach
