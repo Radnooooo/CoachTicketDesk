@@ -25,7 +25,7 @@ DailyReport report(const State& s, Minute date, Minute now) {
             auto& load = result.services[index->second];
             if (order.status==Status::Confirmed) {
                 load.boardings += order.party;
-                load.revenue += s.fare({leg}) * order.party;
+                load.revenue += s.groupFare({leg},order.riders);
                 for (int i=leg.from; i<leg.to; ++i) load.segments[i]+=order.party;
             } else if (order.status==Status::Waiting && s.depart(leg)>now) {
                 load.waiting += order.party;

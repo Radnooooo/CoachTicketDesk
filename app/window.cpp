@@ -21,13 +21,24 @@ Window::Window(Desk& desk, std::function<Minute()> now, Storage* store, Accounts
     shell_->addWidget(scroll_,1);
     const auto today = dateOf(now_());
     shiftDay_ = today;
-    reportDay_ = shiftDay_;
+    reportDay_ = shiftDay_;gateDay_=today;historyDay_=today;
+    desk_.expire(now_());
     const auto& names = data().stations;
     query_ = {names.size() > 0 ? names[0] : "", names.size() > 1 ? names[1] : "",
               at(shiftDay_),at(shiftDay_.addDays(1)),1,Sort::Earliest};
     clock_.setObjectName("stationClock");
     clock_.setParent(this);
     clock_.start(1000);
+    connect(&clock_,&QTimer::timeout,this,[this,last=now_()]() mutable {
+        if(last==now_() || QApplication::activeModalWidget())return;
+        last=now_();
+        try {
+            if(desk_.expire(last) && page_!=Page::Seats && page_!=Page::Settings) {
+                const bool expired=page_==Page::Review && data().order(selectedOrder_).status!=Status::Pending;
+                showPage(expired?Page::Search:page_,expired?"Your hold expired. Seats were released.":"");
+            }
+        } catch(const Error& e){notifyError(e);}
+    });
     auto shortcut=[&](const QKeySequence& key,Page page){
         auto* action=new QShortcut(key,this);
         connect(action,&QShortcut::activated,this,[=]{if(allowed(page))navigate(page);});
@@ -49,6 +60,8 @@ bool Window::allowed(Page to) const {
     switch(to) {
     case Page::Search: case Page::Settings:return true;
     case Page::Seats:return !trip_.empty();
+    case Page::Review:return selectedOrder_>0 && desk_.view(selectedOrder_).status==Status::Pending;
+    case Page::Gate: case Page::History:return user().staff();
     case Page::Bookings: case Page::Queue:return !user().staff();
     case Page::Today: case Page::Orders: case Page::Standby:return user().staff();
     default:return user().manager();
@@ -96,7 +109,7 @@ void Window::nav() {
     side_->setFixedWidth(190);
     side_->setObjectName("rail");
     auto* v=column(side_,12,3);
-    v->setContentsMargins(12,20,12,14);
+    v->setContentsMargins(12,14,12,8);
     auto* brand=row(nullptr,0,8);
     brand->addSpacing(4);
     auto* logo=label("");
@@ -123,6 +136,8 @@ void Window::nav() {
     link(Page::Queue,"clock","Waiting list","navQueue");
     link(Page::Orders,"ticket","Bookings","navOrders");
     link(Page::Standby,"clock","Waiting list","navStandby");
+    link(Page::Gate,"check","Check-in","navGate");
+    link(Page::History,"history","Activity","navHistory");
     if(user().manager()){
         section("MANAGEMENT");
         link(Page::Dashboard,"chart","Reports","navAdmin");
@@ -164,6 +179,9 @@ void Window::showPage(Page page, const QString& message) {
     }
     switch (page) {
     case Page::Today: today(); break;
+    case Page::Review: review(); break;
+    case Page::Gate: gate(); break;
+    case Page::History: history(); break;
     case Page::Settings: settings(); break;
     case Page::Search: searchPage(); break;
     case Page::Seats: checkout(); break;

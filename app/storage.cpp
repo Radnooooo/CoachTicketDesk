@@ -11,7 +11,7 @@ namespace coach {
 namespace {
 using Object = QJsonObject;
 using Array = QJsonArray;
-const QStringList statuses{"confirmed","waiting","refunded","withdrawn","disrupted","rebooked","closed"};
+const QStringList statuses{"confirmed","waiting","refunded","withdrawn","disrupted","rebooked","closed","pending","voided"};
 int number(QJsonValue value) {
     const int result = value.toInt(std::numeric_limits<int>::min());
     require(result != std::numeric_limits<int>::min(), "Missing or invalid integer in data file.");
@@ -45,7 +45,7 @@ State parse(const QByteArray& bytes, Minute offset) {
     QJsonParseError error;
     const auto root = QJsonDocument::fromJson(bytes,&error).object();
     const int schema = root["schema"].toInt();
-    require(error.error == QJsonParseError::NoError && (schema >= 1 && schema <= 3),
+    require(error.error == QJsonParseError::NoError && (schema >= 1 && schema <= 4),
             "Unreadable or unsupported ticket file.");
     State state;
     for (const auto item : array(root["stations"])) state.stations.push_back(string(item));
@@ -68,7 +68,7 @@ State parse(const QByteArray& bytes, Minute offset) {
     for (const auto item : array(root["orders"])) {
         auto v = item.toObject();
         const auto status = statuses.indexOf(v["status"].toString());
-        require(status >= 0 && (schema>=2 || status<4) && v["promoted"].isBool(), "Invalid booking status.");
+        require(status >= 0 && (schema>=4 || status<7) && (schema>=2 || status<4) && v["promoted"].isBool(), "Invalid booking status.");
         Order o{number(v["id"]),string(v["name"]),number(v["party"]),
                 number(v["created"])+offset,{},Status(status),v["promoted"].toBool(),schema>=2?number(v["replacement"]):0};
         if (schema>=3) o.owner=string(v["owner"]);
@@ -78,7 +78,23 @@ State parse(const QByteArray& bytes, Minute offset) {
             for (auto seat : array(l["seats"])) leg.seats.push_back(number(seat));
             o.trip.push_back(leg);
         }
+        if(schema>=4) {
+            for(const auto value:array(v["people"])) {
+                auto person=value.toObject();
+                o.riders.push_back({string(person["name"]),FareType(number(person["type"]))});
+            }
+            for(const auto value:array(v["passes"])) {
+                auto pass=value.toObject();
+                o.passes.push_back({string(pass["code"]),number(pass["checked"])});
+            }
+            o.holdUntil=number(v["until"]);
+        } else migrateRiders(o);
         state.orders.push_back(o);
+    }
+    if(schema>=4)for(const auto item:array(root["history"])) {
+        const auto e=item.toObject();
+        state.log.push_back({number(e["when"]),string(e["actor"]),Activity(number(e["kind"])),
+                  number(e["order"]),number(e["service"]),number(e["amount"]),Method(number(e["method"])),string(e["note"])});
     }
     state.validate();
     return state;
@@ -106,7 +122,7 @@ Minute clockNow() {
 }
 State decode(const QByteArray& bytes) { return parse(bytes,0); }
 QByteArray encode(const State& s) {
-    Array stations, routes, shifts, orders;
+    Array stations, routes, shifts, orders, history;
     for (const auto& name : s.stations) stations.append(qs(name));
     for (const auto& r : s.routes) {
         Array stops;
@@ -124,10 +140,15 @@ QByteArray encode(const State& s) {
             for (int seat : l.seats) seats.append(seat);
             trip.append(Object{{"shift",l.shift},{"from",l.from},{"to",l.to},{"seats",seats}});
         }
-        orders.append(Object{{"id",o.id},{"name",qs(o.name)},{"party",o.party},{"created",int(o.created)},
+        Array people,passes;
+        for(const auto& r:o.riders)people.append(Object{{"name",qs(r.name)},{"type",int(r.type)}});
+        for(const auto& p:o.passes)passes.append(Object{{"code",qs(p.code)},{"checked",int(p.checked)}});
+        orders.append(Object{{"people",people},{"passes",passes},{"until",int(o.holdUntil)},{"id",o.id},{"name",qs(o.name)},{"party",o.party},{"created",int(o.created)},
                              {"trip",trip},{"status",statuses.at(int(o.status))},{"promoted",o.promoted},{"replacement",o.replacement},{"owner",qs(o.owner)}});
     }
-    return QJsonDocument(Object{{"schema",3},{"stations",stations},{"routes",routes},
+    for(const auto& e:s.log)history.append(Object{{"when",int(e.when)},{"actor",qs(e.actor)},{"kind",int(e.kind)},
+        {"order",e.order},{"service",e.service},{"amount",e.amount},{"method",int(e.method)},{"note",qs(e.note)}});
+    return QJsonDocument(Object{{"schema",4},{"history",history},{"stations",stations},{"routes",routes},
                                 {"shifts",shifts},{"orders",orders}}).toJson();
 }
 

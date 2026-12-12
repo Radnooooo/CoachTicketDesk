@@ -2,6 +2,7 @@
 // fixed, in-memory station and writes RGB frames to stdout for an external encoder.
 #include "ui.hpp"
 #include <QApplication>
+#include <QCheckBox>
 #include <QFile>
 #include <QPainter>
 #include <QTabWidget>
@@ -100,6 +101,7 @@ public:
         bool handled=false;
         QTimer::singleShot(40,[&]{
             if (auto* modal=QApplication::activeModalWidget()) {
+                if(auto* check=modal->findChild<QCheckBox*>("approveChange"))check->setChecked(true);
                 tell(title,text,56);
                 auto* accept=modal->findChild<QPushButton*>("accept");
                 move(accept);
@@ -146,9 +148,9 @@ int main(int argc,char** argv) {
         r.tell("02   SEATS","Choose another seat on the first leg. The second leg stays intact.",42);
         auto* tabs=r.target<QTabWidget>("coaches");
         r.move(tabs,QPoint(283,16)); tabs->setCurrentIndex(1); r.hold(19);
-        r.type("passenger","Taylor Quinn");
+        r.type("passenger","Taylor Quinn");r.type("passenger1","Riley Quinn");
         r.tell("02   SEATS","Confirm both legs in one transaction.",29);
-        r.click("confirmBooking");
+        r.click("confirmBooking");r.hold(30);r.click("issue");
         r.tell("03   BOOKING","One reference covers both services. Save a PDF or refund before boarding.",54);
         r.click("navAdmin");
         r.target<QDateEdit>("reportDate")->setDate(day.addDays(1));
@@ -162,6 +164,7 @@ int main(int argc,char** argv) {
         r.click("inspect1");
         r.tell("04   OPERATIONS","C101 has different seat loads on each segment of its route.",45);
         r.click("navShifts");
+        r.target<QDateEdit>("serviceDate")->setDate(day.addDays(1));r.hold(6);
         r.tell("05   DISRUPTIONS","Select X20 to see which journeys a cancellation would affect.",32);
         auto* services=r.target<QTableWidget>("services");
         const auto matches=services->findItems("X20",Qt::MatchExactly);

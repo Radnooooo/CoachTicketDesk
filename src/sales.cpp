@@ -1,0 +1,166 @@
+#include "desk.hpp"
+#include <algorithm>
+#include <random>
+#include <set>
+#include <utility>
+
+namespace coach {
+int priceFor(int amount,FareType type) {
+    require(amount>=0 && amount<=2000000,"Invalid fare.");
+    require(type==FareType::Adult || type==FareType::Student || type==FareType::Child,"Choose a fare type.");
+    const int percent=type==FareType::Child?50:type==FareType::Student?80:100;
+    return (amount*percent+50)/100;
+}
+int State::groupFare(const Trip& trip,const std::vector<Rider>& riders) const {
+    int sum=0;
+    for(const auto& l:trip) {
+        const auto base=fare({l});
+        for(const auto& passenger:riders)sum+=priceFor(base,passenger.type);
+    }
+    return sum;
+}
+int State::total(const Order& order) const {return groupFare(order.trip,order.riders);}
+bool Order::scanned() const {
+    return std::any_of(passes.begin(),passes.end(),[](const auto& p){return p.checked!=0;});
+}
+
+namespace {
+bool issued(const Order& o) {
+    return o.status==Status::Confirmed || o.status==Status::Rebooked ||
+           o.status==Status::Refunded || o.status==Status::Disrupted;
+}
+std::string passId() {
+    // No names or fare data in the symbol. A ticket is only valid against this desk's records.
+    static thread_local std::random_device device;
+    constexpr char alphabet[]="23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+    std::uniform_int_distribution<int> symbol(0,31);
+    std::string id="T";
+    for(int i=0;i<16;++i) { if(i%4==0)id.push_back('-');id+=alphabet[symbol(device)]; }
+    return id;
+}
+}
+void issuePasses(Order& o) {
+    require(o.passes.empty() && o.status==Status::Confirmed,"Tickets already issued or not confirmed.");
+    for(size_t i=0;i<o.trip.size()*size_t(o.party);++i)o.passes.push_back({passId()});
+}
+void migrateRiders(Order& o) {
+    require(o.party>0 && o.party<=maxParty,"Invalid group size.");
+    if(o.riders.empty()) {
+        o.riders.push_back({o.name});
+        for(int i=1;i<o.party;++i)o.riders.push_back({"Guest "+std::to_string(i+1)});
+    }
+    if(issued(o) && o.passes.empty()) {
+        // Deterministic references keep v1–5 PDFs reproducible until the next write.
+        for(size_t i=0;i<o.trip.size()*size_t(o.party);++i)
+            o.passes.push_back({"L-"+std::to_string(o.id)+"-"+std::to_string(i+1)});
+    }
+}
+
+void validateSales(const State& s) {
+    std::set<std::string> keys;
+    for(const auto& o:s.orders) {
+        require(o.riders.size()==size_t(o.party) && o.riders.front().name==o.name,"Check passenger details.");
+        for(const auto& r:o.riders) {
+            require(!r.name.empty() && r.name.size()<=96 && r.name.front()!=' ' && r.name.back()!=' ' &&
+                    std::none_of(r.name.begin(),r.name.end(),[](unsigned char c){return c<32 || c==127;}),
+                    "Enter a name for each traveller (up to 96 UTF-8 bytes).");
+            priceFor(0,r.type);
+        }
+        require(o.status==Status::Pending ?
+            o.holdUntil>o.created && o.holdUntil<=s.depart(o.trip.front()) && o.holdUntil<=o.created+5 :
+            o.holdUntil==0,"Invalid seat hold.");
+        require(o.passes.size()==(issued(o)?o.trip.size()*size_t(o.party):0),"Incomplete ticket set.");
+        for(size_t i=0;i<o.passes.size();++i) {
+            const auto& p=o.passes[i];
+            require(!p.code.empty() && p.code.size()<=25 &&
+                    p.code.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-")==std::string::npos &&
+                    keys.insert(p.code).second,"Invalid or duplicate ticket number.");
+            if(!p.checked)continue;
+            auto depart=s.depart(o.trip.at(i/size_t(o.party)));
+            require(o.status==Status::Confirmed && p.checked>=o.created && p.checked>=depart-60 && p.checked<depart,
+                    "Invalid check-in record.");
+            if(i>=size_t(o.party))require(o.passes.at(i-o.party).checked!=0,"Missing first boarding.");
+        }
+    }
+    for(const auto& e:s.log) {
+        require(e.when>0 && e.when<100000000 && !e.actor.empty() && e.actor.size()<=96 &&
+            e.kind>=Activity::Hold && e.kind<=Activity::Cancel && e.method>=Method::None && e.method<=Method::Standby &&
+            e.amount>=-16000000 && e.amount<=16000000 && e.note.size()<=256, "Invalid desk history.");
+        if(e.order)s.order(e.order);
+        if(e.service)s.shift(e.service);
+        if(e.kind==Activity::Sale || e.kind==Activity::Promotion)
+            require(e.amount==s.total(s.order(e.order)) && e.method!=Method::None,"Invalid simulated sale.");
+        else if(e.kind==Activity::Refund)require(e.amount==-s.total(s.order(e.order)) && e.method!=Method::None,"Invalid simulated refund.");
+        else if(e.kind==Activity::Exchange) {
+            const auto& original=s.order(e.order);
+            require(e.amount==s.total(s.order(original.replacement))-s.total(original),"Invalid fare adjustment.");
+        } else require(e.amount==0 && e.method==Method::None,"Unexpected monetary adjustment.");
+    }
+}
+
+Method Desk::channel(Method method) const {
+    if(!session_.staff())return Method::SelfService;
+    require(method==Method::Cash || method==Method::Card,"Choose a simulated entry type.");
+    return method;
+}
+void Desk::settle(int id,Method method,Minute now) {
+    const auto& current=view(id);
+    require(current.status==Status::Pending && current.created<=now && current.holdUntil>now,"Hold expired or already processed.");
+    checkTrip(state_,current.trip,now,current.party);
+    State next=state_;
+    for(auto& o:next.orders)if(o.id==id) {
+        o.status=Status::Confirmed;o.holdUntil=0;issuePasses(o);
+        next.log.push_back({now,session_.user,Activity::Sale,id,0,next.total(o),channel(method)});
+    }
+    commit(std::move(next));
+}
+void Desk::release(int id,Minute now) {
+    require(view(id).status==Status::Pending,"Only a pending booking can be released.");
+    State next=state_;
+    for(auto& o:next.orders)if(o.id==id) {
+        o.status=Status::Voided;o.holdUntil=0;
+        next.log.push_back({now,session_.user,Activity::Release,id});
+    }
+    promote(next,now);commit(std::move(next));
+}
+bool Desk::expire(Minute now) {
+    auto expired=[&](const auto& o){return o.status==Status::Pending && o.holdUntil<=now;};
+    if(std::none_of(state_.orders.begin(),state_.orders.end(),expired))return false;
+    State next=state_;
+    for(auto& o:next.orders)if(expired(o)){
+        o.status=Status::Voided;o.holdUntil=0;
+        next.log.push_back({now,"system",Activity::Release,o.id,0,0,Method::None,"Timed out"});
+    }
+    promote(next,now);commit(std::move(next));
+    return true;
+}
+Scan locate(const State& s,const std::string& code) {
+    for(const auto& o:s.orders)for(int i=0;i<int(o.passes.size());++i)
+        if(o.passes.at(i).code==code)return {o.id,i/o.party,i%o.party};
+    throw Error("Ticket number not found at this desk.");
+}
+Scan Desk::checkIn(int service,const std::string& pass,Minute now) {
+    require(session_.staff(),"Ticket agent access required.");
+    const auto found=locate(state_,pass);
+    const auto& order=view(found.order);
+    require(order.status==Status::Confirmed,"This ticket has been voided.");
+    const auto& leg=order.trip.at(found.leg);
+    require(leg.shift==service,"Wrong service or date. Check the selected departure.");
+    const auto index=found.leg*order.party+found.rider;
+    require(!order.passes.at(index).checked,"Already checked in. Do not board twice.");
+    require(!found.leg || order.passes.at(found.rider).checked,"First coach not checked in.");
+    require(!found.leg || state_.arrive(order.trip.front())<=now,"First coach has not arrived yet.");
+    require(state_.depart(leg)>now,"This shift has departed");
+    require(state_.depart(leg)-60<=now,"Check-in opens 60 minutes before boarding.");
+    State next=state_;
+    for(auto& o:next.orders)if(o.id==found.order)o.passes.at(index).checked=now;
+    next.log.push_back({now,session_.user,Activity::CheckIn,found.order,service,0,Method::None,
+                        "Seat "+std::to_string(leg.seats.at(found.rider))});
+    commit(std::move(next));return found;
+}
+void Desk::recordExport(int order,Minute now) {
+    require(view(order).status==Status::Confirmed,"Only active tickets can be exported.");
+    State next=state_;
+    next.log.push_back({now,session_.user,Activity::Export,order});commit(std::move(next));
+}
+} // namespace coach

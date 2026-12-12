@@ -11,7 +11,7 @@ bool overlaps(const Leg& a, const Leg& b) {
 int booked(const State& state, int shiftId, int segment) {
     int count = 0;
     for (const auto& order : state.orders) {
-        if (order.status != Status::Confirmed) continue;
+        if (!order.occupied()) continue;
         for (const auto& l : order.trip)
             if (l.shift == shiftId && l.from <= segment && l.to > segment)
                 count += order.party;
@@ -33,7 +33,7 @@ std::vector<int> available(const State& state, const Leg& request, Strategy stra
     std::vector<int> left(capacity + 1), right(capacity + 1, end);
     std::vector<bool> taken(capacity + 1);
     for (const auto& order : state.orders) {
-        if (order.status != Status::Confirmed) continue;
+        if (!order.occupied()) continue;
         for (const auto& other : order.trip) {
             if (other.shift != request.shift) continue;
             for (int seat : other.seats) {

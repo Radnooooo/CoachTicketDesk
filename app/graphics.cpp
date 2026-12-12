@@ -99,6 +99,8 @@ QIcon icon(const QString& type, const QString& color) {
     p.scale(3,3);
     p.setPen(QPen(QColor(color),1.8,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
     if (type == "bus") drawCoach(p);
+    else if(type=="check") {p.drawEllipse(3,3,18,18);p.drawLine(7,12,11,16);p.drawLine(11,16,17,9);}
+    else if(type=="history") {p.drawLine(4,5,20,5);p.drawLine(4,12,20,12);p.drawLine(4,19,14,19);}
     else if(type=="chart") {p.drawLine(3,20,21,20);p.drawLine(5,16,5,10);p.drawLine(12,16,12,4);p.drawLine(19,16,19,8);}
     else if(type=="settings") {
         for(int i:{6,13,20}){ const int x=i==13?16:8; p.drawLine(3,i,x-3,i);p.drawLine(x+3,i,21,i);p.drawEllipse(QPoint(x,i),2,2); }

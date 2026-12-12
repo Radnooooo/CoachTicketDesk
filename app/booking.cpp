@@ -10,7 +10,7 @@ void Window::checkout() {
     auto* top = row();
     top->addWidget(back);
     top->addStretch();
-    top->addWidget(tag(standby_?"Standby":"1   Journey     /     2   Seats     /     3   Ticket","mint"));
+    top->addWidget(tag(standby_?"Standby":"1   Journey     /     2   Travellers     /     3   Review","mint"));
     top->addStretch();
     top->addWidget(label(dateText(data().depart(trip_.front())),"caption"));
     body_->addLayout(top);
@@ -25,15 +25,38 @@ void Window::checkout() {
     h->addWidget(right,1,Qt::AlignTop);
     summary->addWidget(label("Journey details","heading"));
     summary->addWidget(itinerary(trip_,false));
-    auto* name = new QLineEdit;
-    connect(name,&QLineEdit::textChanged,this,[this](const QString&){dirty_=true;});
-    name->setPlaceholderText("Full name");
-    name->setMaxLength(96);
-    name->setObjectName("passenger");
-    summary->addWidget(field("Lead passenger",name));
+    std::vector<QLineEdit*> names;
+    std::vector<QComboBox*> types;
+    auto* inputs=new QWidget;
+    auto* passengers=column(inputs,0,6);
+    summary->addWidget(label("Traveller details","strong"));
+    for(int i=0;i<query_.party;++i) {
+        auto* line=row(nullptr,0,7);
+        auto* name=new QLineEdit;
+        name->setMaxLength(96);name->setPlaceholderText(i==0?"Lead passenger":QString("Passenger %1").arg(i+1));
+        name->setAccessibleName(name->placeholderText());
+        name->setObjectName(i==0?"passenger":"passenger"+QString::number(i));
+        auto* type=combo({"Adult","Student · 80%","Child · 50%"});
+        type->setObjectName("fareType"+QString::number(i));type->setMinimumWidth(145);
+        type->setAccessibleName(name->placeholderText()+" fare");
+        names.push_back(name);types.push_back(type);
+        line->addWidget(label(QString::number(i+1),"caption"));
+        line->addWidget(name,1);line->addWidget(type);passengers->addLayout(line);
+        connect(name,&QLineEdit::textChanged,this,[this]{dirty_=true;});
+    }
+    if(query_.party<=3)summary->addWidget(inputs);
+    else {
+        auto* area=new QScrollArea;area->setMinimumHeight(142);area->setWidgetResizable(true);
+        area->setWidget(inputs);summary->addWidget(area);
+    }
+    auto travellers=[=]{
+        std::vector<Rider> group;
+        for(size_t i=0;i<names.size();++i)group.push_back({str(names[i]->text()),FareType(types[i]->currentIndex())});
+        return group;
+    };
     if (standby_) {
         v->addWidget(label("How the list works","heading"));
-        auto* note = label("If enough seats open up before boarding, the entire group will be booked automatically. Check Waiting list or My bookings for updates. You can leave the queue before departure.");
+        auto* note = label("If enough seats open up before boarding, the entire group will be booked automatically. A simulated fare will be recorded on promotion. Check your tickets for updates. You can leave the queue before departure.");
         note->setWordWrap(true);
         v->addWidget(note);
     } else {
@@ -159,11 +182,14 @@ void Window::checkout() {
         recommend();
     }
     auto* total = row();
-    const QString price = money(data().fare(trip_)*query_.party);
+    auto* price=label(money(data().groupFare(trip_,travellers())),"price");
     total->addWidget(label(QString("%1 traveller%2").arg(query_.party).arg(query_.party==1?"":"s"),"strong"));
-    total->addStretch(); total->addWidget(label(price,"price"));
+    total->addStretch(); total->addWidget(price);
     summary->addLayout(total);
-    auto* done = button(standby_?"Join waiting list":"Issue "+QString(query_.party==1?"ticket":"tickets")+"   ·   "+price,"primary","confirmBooking");
+    for(auto* type:types)connect(type,&QComboBox::currentIndexChanged,this,[=]{
+        dirty_=true;price->setText(money(data().groupFare(trip_,travellers())));
+    });
+    auto* done = button(standby_?"Join waiting list":"Review booking","primary","confirmBooking");
     done->setMinimumHeight(44);
     summary->addWidget(done);
     auto* error = label({},"error"); error->setWordWrap(true); error->hide();
@@ -175,15 +201,15 @@ void Window::checkout() {
     });
     connect(done,&QPushButton::clicked,this,[=]{
         try {
-            const auto lead = name->text().trimmed();
+            const auto group=travellers();
+            for(const auto& rider:group)require(!rider.name.empty(),"Enter every traveller’s name.");
             if (!standby_)
                 for (const auto& l : trip_) require(int(l.seats.size())==query_.party,"Choose a seat for every passenger on each coach.");
-            const int id = standby_ ? desk_.join(trip_.front(),query_.party,str(lead),now_()) :
-                                      desk_.buy(trip_,query_.party,str(lead),now_(),strategy_);
-            dirty_=false;passenger_.clear();selectedOrder_=id;orderFilter_.clear();routeFilter_.clear();
-            orderDay_=QDate();orderStatus_=0;unresolvedOnly_=false;
-            const auto to=user().staff()?(standby_?Page::Standby:Page::Orders):(standby_?Page::Queue:Page::Bookings);
-            showPage(to,ref(id) + (standby_?" added to the waiting list.":" confirmed. Your seats are reserved."));
+            const int id=standby_ ? desk_.join(trip_.front(),query_.party,group.front().name,now_(),group) :
+                                  desk_.hold(trip_,group,now_());
+            dirty_=false;passenger_.clear();selectedOrder_=id;
+            if(standby_)showResult(id,ref(id)+" added to the waiting list.");
+            else showPage(Page::Review);
         } catch(const std::exception& e) {
             error->setText(QString::fromUtf8(e.what())); error->show();
         }

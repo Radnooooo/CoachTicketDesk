@@ -20,18 +20,28 @@ QWidget* Window::bookingDetail(int id) {
         head->addWidget(label(ref(id),"strong"));
         auto* name = label(qs(o.name),"caption"); name->setWordWrap(true);
         head->addWidget(name,1);
-        QString state = QStringList{"Confirmed","Waiting","Refunded","Withdrawn","Service cancelled","Rebooked","Queue closed"}.at(int(o.status));
-        if (active && !future) state = queue?"Expired":"Departed";
+        const auto state=ticketState(data(),o,now_());
         if (o.promoted) v->addWidget(tag("Promoted from standby","mint"));
         auto* status = tag(state,o.status==Status::Disrupted?"amber":active && future ? (queue?"amber":"mint") : "slate");
         v->addWidget(status);
         if (active && future) onDeparture(card,data().depart(leg),[=]{
-            status->setText(queue?"Expired":"Departed");
-            for (auto* b : card->findChildren<QPushButton*>()) b->setDisabled(true);
+            status->setText(ticketState(data(),desk_.view(id),now_()));
+            for (auto* b : card->findChildren<QPushButton*>()) {
+                if(b->objectName()=="refund" || b->objectName()=="withdraw" ||
+                   ((b->objectName()=="showPass" || b->objectName()=="saveTicket") &&
+                     data().depart(desk_.view(id).trip.back())<=now_()))b->setDisabled(true);
+            }
             for (auto* l : card->findChildren<QLabel*>()) if (l->property("positionLabel").toBool()) l->hide();
         });
-        head->addWidget(label(money(data().fare(o.trip)*o.party),"price"));
+        head->addWidget(label(money(data().total(o)),"price"));
         v->insertLayout(0,head);
+        if(o.status==Status::Confirmed)onDeparture(card,data().depart(o.trip.back()),[=]{
+            for(auto* b:card->findChildren<QPushButton*>())
+                if(b->objectName()=="showPass" || b->objectName()=="saveTicket")b->setDisabled(true);
+        });
+        if(o.status==Status::Confirmed)onDeparture(card,data().arrive(o.trip.back()),[=]{
+            status->setText(ticketState(data(),desk_.view(id),now_()));
+        });
         if (o.status==Status::Disrupted) {
             auto* note = label("This trip was cancelled. Choose a new journey for the entire group or request a full refund.","error");
             note->setWordWrap(true);
@@ -49,29 +59,53 @@ QWidget* Window::bookingDetail(int id) {
             rank->setProperty("positionLabel",true);
             v->addWidget(rank);
         }
-        if (o.status==Status::Confirmed && future) {
+        if(o.status==Status::Pending) {
+            v->addWidget(tag("Held until "+timeText(o.holdUntil),"amber"));
+            auto* resume=button("Review hold","primary","resume");
+            connect(resume,&QPushButton::clicked,this,[=]{
+                selectedOrder_=id;
+                if(data().order(id).status==Status::Pending)showPage(Page::Review);
+            });
+            actions->addWidget(resume);
+        }
+        if(o.status==Status::Confirmed && data().depart(o.trip.back())>now_()) {
+            auto* show=button("Boarding passes","secondary","showPass");
+            connect(show,&QPushButton::clicked,this,[=]{ticketBook(id);});
+            auto* files=row();files->addWidget(show);
             auto* pdf = button("Save ticket PDF","secondary","saveTicket");
             connect(pdf,&QPushButton::clicked,this,[=]{saveTicket(id);});
-            actions->addWidget(pdf);
+            files->addWidget(pdf);v->addLayout(files);
         }
         if (o.status==Status::Disrupted) {
             auto* switchTrip = button("Find alternatives","primary","replan");
             connect(switchTrip,&QPushButton::clicked,this,[=]{ replan(id); });
             actions->addWidget(switchTrip);
         }
-        if ((active && future) || o.status==Status::Disrupted) {
+        auto* trail=button("History","link","receipt");
+        connect(trail,&QPushButton::clicked,this,[=]{receipt(id);});actions->insertWidget(0,trail);
+        if ((active && future && !o.scanned()) || o.status==Status::Disrupted) {
             auto* cancel = button(queue?"Leave queue":"Refund booking","danger",queue?"withdraw":"refund");
             connect(cancel,&QPushButton::clicked,this,[=]{
-                confirm(queue?"Leave the waiting list?":"Refund the entire booking?",
-                        ref(id)+"   "+endpoints(data(),o.trip)+"\n"+(queue?"This releases your place.":"Refund "+money(data().fare(o.trip)*o.party)+" for all passengers and legs."),
-                        queue?"Leave queue":"Refund",[=]{
-                    QString message;
-                    if (queue) { desk_.withdraw(id,now_()); message = ref(id)+" removed from the waiting list."; }
-                    else {
-                        auto promoted = desk_.refund(id,now_());
-                        message = ref(id)+" refunded.";
-                        if(user().staff())for (int next : promoted) message += " "+ref(next)+" booked from the waiting list.";
-                    }
+                if(queue) {
+                    confirm("Leave the waiting list?",ref(id)+"   "+endpoints(data(),o.trip)+"\nThis releases your place.","Leave queue",[=]{
+                        desk_.withdraw(id,now_());showPage(page_,ref(id)+" removed from the waiting list.");
+                    });
+                    return;
+                }
+                auto* method=combo({"Simulated cash","Simulated card"});
+                for(const auto& entry:data().log)if(entry.order==id && entry.kind==Activity::Sale)
+                    method->setCurrentIndex(entry.method==Method::Card?1:0);
+                formDialog(this,"Refund the entire booking?","Record refund",[&](QVBoxLayout* layout){
+                    auto* name=label(ref(id)+"    "+endpoints(data(),o.trip),"strong");
+                    name->setWordWrap(true);name->setMaximumWidth(435);layout->addWidget(name);
+                    layout->addWidget(label("All travellers and legs    ·    "+money(data().total(o)),"heading"));
+                    if(user().staff())layout->addWidget(field("Refund method",method));
+                    else {method->setParent(layout->parentWidget());method->hide();}
+                    layout->addWidget(label("This voids all existing tickets. No money moves.","muted"));
+                },[&]{
+                    auto promoted=desk_.refund(id,now_(),method->currentIndex()==1?Method::Card:Method::Cash);
+                    auto message=ref(id)+" refunded.";
+                    if(user().staff())for(int next:promoted)message+=" "+ref(next)+" booked from standby.";
                     showPage(page_,message);
                 });
             });
@@ -82,13 +116,6 @@ QWidget* Window::bookingDetail(int id) {
 }
 
 namespace {
-QString stateName(const State& s,const Order& o,Minute now) {
-    if (s.depart(o.trip.front())<=now) {
-        if(o.status==Status::Waiting)return "Expired";
-        if(o.status==Status::Confirmed)return "Departed";
-    }
-    return QStringList{"Confirmed","Waiting","Refunded","Withdrawn","Disrupted","Rebooked","Closed"}.at(int(o.status));
-}
 // Only visible cells are created by Qt. The view never keeps a reference into
 // the active order vector, which is replaced as a whole on every transaction.
 class OrderModel final : public QAbstractTableModel {
@@ -123,7 +150,7 @@ void Window::orders(bool queue,bool staff) {
     auto* code=new QLineEdit(routeFilter_);code->setMaxLength(12);code->setMaximumWidth(109);code->setObjectName("orderService");
     code->setPlaceholderText("Service");code->setAccessibleName("Service");
     auto* display=combo(queue?QStringList{"All requests","Waiting","Expired","Withdrawn","Closed"}:
-                       QStringList{"All statuses","Confirmed","Disrupted","Rebooked","Refunded","Departed"});
+                       QStringList{"All statuses","Confirmed","On hold","Released","Disrupted","Rebooked","Refunded","Checked in","Boarding","In transit","No-show","Missed","Completed","Partial trip"});
     display->setCurrentIndex(orderStatus_<display->count()?orderStatus_:0);
     display->setObjectName("orderState");display->setMinimumWidth(125);display->setAccessibleName("Status");
     auto* date=new QDateEdit(orderDay_.isValid()?orderDay_:QDate(1900,1,1));
@@ -168,7 +195,7 @@ void Window::orders(bool queue,bool staff) {
         if(!routeFilter_.isEmpty() && std::none_of(o.trip.begin(),o.trip.end(),[&](const auto& l){
             return qs(data().shift(l.shift).number).contains(routeFilter_,Qt::CaseInsensitive);
         }))continue;
-        const auto status=stateName(data(),o,now);
+        const auto status=ticketState(data(),o,now);
         if(display->currentIndex()>0 && display->currentText()!=status)continue;
         model->ids.push_back(o.id);
         model->rows.push_back({ref(o.id),qs(o.name),dateOf(start).toString("dd MMM")+"  "+timeText(start),status});
@@ -217,7 +244,7 @@ void Window::orders(bool queue,bool staff) {
         last=now_();
         for(int i=0;i<model->rowCount();++i) {
             auto& text=model->rows.at(i)[3];
-            const auto status=stateName(data(),data().order(model->ids.at(i)),last);
+            const auto status=ticketState(data(),data().order(model->ids.at(i)),last);
             if(status!=text){ text=status;emit model->dataChanged(model->index(i,3),model->index(i,3)); }
         }
     });

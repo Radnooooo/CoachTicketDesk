@@ -10,7 +10,9 @@ Order& editOrder(State& s, int id) {
     throw Error("Booking not found.");
 }
 
-std::vector<int> promote(State& next, Minute now) {
+} // namespace
+
+std::vector<int> Desk::promote(State& next, Minute now) const {
     std::vector<int> promoted;
     // Stable order IDs give FIFO among requests that can fit as a whole.
     for (auto& order : next.orders) {
@@ -22,12 +24,12 @@ std::vector<int> promote(State& next, Minute now) {
         leg.seats.assign(seats.begin(), seats.begin() + order.party);
         order.status = Status::Confirmed;
         order.promoted = true;
+        issuePasses(order);
+        next.log.push_back({now,"system",Activity::Promotion,order.id,leg.shift,next.total(order),Method::Standby});
         promoted.push_back(order.id);
     }
     return promoted;
 }
-} // namespace
-
 bool Desk::visible(const Order& o) const {
     return session_.staff() || (!o.owner.empty() && o.owner == session_.user);
 }
@@ -99,7 +101,18 @@ int Desk::schedule(Shift value, Minute now) {
     return value.id;
 }
 int Desk::buy(Trip trip, int party, const std::string& name, Minute now, Strategy strategy) {
+    require(party>0 && party<=maxParty,"Choose between 1 and 8 passengers.");
+    std::vector<Rider> people{{name}};
+    for(int i=1;i<party;++i)people.push_back({"Guest "+std::to_string(i+1)});
+    return book(std::move(trip),std::move(people),now,strategy,false);
+}
+int Desk::hold(Trip trip,std::vector<Rider> people,Minute now) {
+    return book(std::move(trip),std::move(people),now,Strategy::LowFragmentation,true);
+}
+int Desk::book(Trip trip,std::vector<Rider> people,Minute now,Strategy strategy,bool pending) {
+    const int party=int(people.size());
     checkTrip(state_, trip, now, party);
+    const auto name=people.front().name;
     for (auto& leg : trip) {
         const auto free = available(state_, leg, strategy);
         require(int(free.size()) >= party, "Insufficient seats for this group.");
@@ -110,29 +123,41 @@ int Desk::buy(Trip trip, int party, const std::string& name, Minute now, Strateg
     }
     State next = state_;
     const int id = nextOrder(next);
-    next.orders.push_back({id, name, party, now, std::move(trip), Status::Confirmed, false, 0,
-                           session_.staff() ? "" : session_.user});
+    Order order{id,name,party,now,std::move(trip),pending?Status::Pending:Status::Confirmed,false,0,
+                session_.staff()?"":session_.user,std::move(people)};
+    if(pending) {
+        order.holdUntil=std::min(now+5,next.depart(order.trip.front()));
+        next.log.push_back({now,session_.user,Activity::Hold,id});
+    } else {
+        issuePasses(order);
+        next.log.push_back({now,session_.user,Activity::Sale,id,0,next.total(order),channel(Method::Cash)});
+    }
+    next.orders.push_back(std::move(order));
     commit(std::move(next));
     return id;
 }
-int Desk::join(Leg leg, int party, const std::string& name, Minute now) {
+int Desk::join(Leg leg, int party, const std::string& name, Minute now,std::vector<Rider> people) {
     checkTrip(state_, {leg}, now, party);
     require(int(available(state_, leg).size()) < party, "Seats are available. Book directly.");
     require(leg.seats.empty(), "Waitlist requests cannot reserve a seat.");
     State next = state_;
     const int id = nextOrder(next);
     next.orders.push_back({id, name, party, now, {leg}, Status::Waiting, false, 0,
-                           session_.staff() ? "" : session_.user});
+                           session_.staff()?"":session_.user,std::move(people)});
+    migrateRiders(next.orders.back());
+    next.log.push_back({now,session_.user,Activity::Join,id,leg.shift});
     commit(std::move(next));
     return id;
 }
-std::vector<int> Desk::refund(int id, Minute now) {
+std::vector<int> Desk::refund(int id, Minute now,Method method) {
     State next = state_;
     view(id);
     auto& order = editOrder(next, id);
     require(order.status == Status::Confirmed || order.status == Status::Disrupted, "This ticket cannot be refunded.");
     require(order.status == Status::Disrupted || next.depart(order.trip.front()) > now, "This shift has departed");
+    require(!order.scanned(),"A checked-in ticket cannot be refunded.");
     order.status = Status::Refunded;
+    next.log.push_back({now,session_.user,Activity::Refund,id,0,-next.total(order),channel(method)});
     auto promoted = promote(next, now);
     commit(std::move(next));
     return promoted;
@@ -144,17 +169,27 @@ void Desk::withdraw(int id, Minute now) {
     require(order.status == Status::Waiting, "This request is no longer waiting.");
     require(next.depart(order.trip.front()) > now, "This shift has departed");
     order.status = Status::Withdrawn;
+    next.log.push_back({now,session_.user,Activity::Withdraw,id});
     commit(std::move(next));
 }
 Impact Desk::cancel(int shiftId, Minute now) {
     require(session_.manager(), "Manager access required.");
     const auto affected = impact(state_,shiftId,now);
     State next = state_;
+    next.log.push_back({now,session_.user,Activity::Cancel,0,shiftId});
     for (auto& service : next.shifts) if (service.id==shiftId) service.cancelled=true;
     for (auto& o : next.orders) {
         for (const auto& leg : o.trip) if (leg.shift==shiftId) {
-            if (o.status==Status::Confirmed) o.status=Status::Disrupted;
-            if (o.status==Status::Waiting) o.status=Status::Closed;
+            if (o.status==Status::Confirmed) {
+                o.status=Status::Disrupted;
+                next.log.push_back({now,session_.user,Activity::Disruption,o.id,shiftId});
+            } else if (o.status==Status::Waiting) {
+                o.status=Status::Closed;
+                next.log.push_back({now,session_.user,Activity::QueueClosed,o.id,shiftId});
+            } else if(o.status==Status::Pending) {
+                o.status=Status::Voided;o.holdUntil=0;
+                next.log.push_back({now,session_.user,Activity::Release,o.id,shiftId});
+            }
         }
     }
     // Release all legs of disrupted tickets before processing other coaches.
@@ -163,7 +198,7 @@ Impact Desk::cancel(int shiftId, Minute now) {
     return affected;
 }
 
-int Desk::rebook(int id, Trip replacement, Minute now) {
+int Desk::rebook(int id, Trip replacement, Minute now,Method method) {
     const auto& original = view(id);
     require(original.status==Status::Disrupted,"Only a disrupted booking can be replaced.");
     checkTrip(state_,replacement,now,original.party);
@@ -177,7 +212,11 @@ int Desk::rebook(int id, Trip replacement, Minute now) {
     }
     old.status = Status::Rebooked;
     old.replacement = reference;
-    next.orders.push_back({reference,original.name,original.party,now,std::move(replacement),Status::Confirmed,false,0,original.owner});
+    next.orders.push_back({reference,original.name,original.party,now,std::move(replacement),Status::Confirmed,false,0,original.owner,original.riders});
+    issuePasses(next.orders.back());
+    const int change=next.total(next.orders.back())-state_.total(original);
+    next.log.push_back({now,session_.user,Activity::Exchange,id,0,change,change?channel(method):Method::None,
+                        "Replacement "+std::to_string(reference)});
     commit(std::move(next));
     return reference;
 }

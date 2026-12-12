@@ -1,5 +1,8 @@
 #include "ui.hpp"
 #include <QFileDialog>
+#include <QHeaderView>
+#include <QCheckBox>
+#include <cstdlib>
 #include <QStandardPaths>
 
 namespace ui {
@@ -9,12 +12,12 @@ void Window::cancelService(int id) {
         const auto service = data().shift(id);
         const auto& stops = data().stops(id);
         const auto summary = QString("%1   %2   %3\n%4 → %5\n\nBookings to refund or rebook    %6  (%7 travellers)\n"
-            "Waiting list requests to close    %8  (%9 travellers)\n\nThis closes sales and releases every affected leg. "
+            "Waiting list requests to close    %8  (%9 travellers)\nPending holds to release    %10\n\nThis closes sales and releases every affected leg. "
             "The service cannot be reopened.")
             .arg(qs(service.number),dateText(service.start),timeText(service.start),
                  qs(stops.front().station),qs(stops.back().station),
                  QString::number(plan.bookings),QString::number(plan.travellers),
-                 QString::number(plan.groups),QString::number(plan.waiting));
+                 QString::number(plan.groups),QString::number(plan.waiting)).arg(plan.held);
         confirm("Cancel this service?",summary,"Cancel service",[=]{
             desk_.cancel(id,now_());
             shiftDay_=dateOf(service.start);
@@ -33,48 +36,67 @@ void Window::replan(int id) {
         notifyError(Error("No replacement fits this group on the travel day or the next day. You can still issue a full refund."));
         return;
     }
-    QStringList options;
-    for (const auto& t : trips) {
-        QStringList codes;
-        for (const auto& l : t) codes << qs(data().shift(l.shift).number);
-        options << dateText(data().depart(t.front()))+"    "+timeText(data().depart(t.front()))+" – "+
-                   timeText(data().arrive(t.back()))+"    "+codes.join(" + ")+"    "+money(data().fare(t)*original.party);
+    auto* choices=table({"Depart","Arrive","Service","Journey","Group fare"},0,3);
+    choices->setObjectName("replacements");choices->setMinimumSize(665,164);choices->setMaximumHeight(185);
+    choices->verticalHeader()->setDefaultSectionSize(42);
+    choices->setSelectionMode(QAbstractItemView::SingleSelection);
+    const auto before=data().total(original);
+    const auto first=data().depart(original.trip.front());
+    const auto arrival=data().arrive(original.trip.back());
+    auto* fare=label({},"strong");fare->setObjectName("priceChange");
+    auto* seats=label({},"muted");seats->setWordWrap(true);seats->setMaximumWidth(660);
+    auto* method=combo({"Simulated cash","Simulated card"});
+    method->setMinimumWidth(173);
+    auto* approve=new QCheckBox;approve->setObjectName("approveChange");
+    for(const auto& t:trips) {
+        const int r=choices->rowCount();choices->insertRow(r);
+        const auto boarding=data().depart(t.front()), end=data().arrive(t.back());
+        QStringList codes;for(const auto& l:t)codes<<qs(data().shift(l.shift).number);
+        const auto change=t.size()==1?"Direct":"Via "+qs(data().stops(t.front().shift).at(t.front().to).station);
+        cells(choices,r,{dateOf(boarding).toString("dd MMM ")+timeText(boarding),
+                timeText(end)+(dateOf(end)==dateOf(boarding)?"":"  +"+QString::number(dateOf(boarding).daysTo(dateOf(end)))),
+                codes.join(" + "),change,money(data().groupFare(t,original.riders))});
     }
-    auto* choices = combo(options);
-    choices->setObjectName("replacements");
-    choices->setMinimumWidth(445);
-    formDialog(this,"Replace "+ref(id),"Confirm replacement",[&](QVBoxLayout* v){
-        v->addWidget(label("Closest departures first. All travellers move together.","muted"));
-        v->addWidget(field("New journey",choices));
-        auto* timeline = column(nullptr);
-        v->addLayout(timeline);
-        auto* fare = label({},"success");
-        fare->setWordWrap(true);
-        v->addWidget(fare);
-        auto refresh = [=]{
-            auto trip = trips.at(choices->currentIndex());
-            if (auto* item=timeline->count()?timeline->takeAt(0):nullptr) { delete item->widget(); delete item; }
-            for (auto& l : trip)
-                l.seats=recommendSeats(data(),l,original.party,Strategy::LowFragmentation,Preference::Together);
-            auto* area = new QScrollArea;
-            area->setWidgetResizable(true);
-            area->setWidget(itinerary(trip,true));
-            area->setMinimumHeight(235);
-            timeline->addWidget(area);
-            const int before=data().fare(original.trip)*original.party;
-            const int after=data().fare(trip)*original.party;
-            const auto difference=after==before ? QString("Same fare") : after>before ?
-                money(after-before)+" more" : money(before-after)+" less";
-            fare->setText(QString("Original %1    New %2    %3").arg(money(before),money(after),difference));
-        };
-        refresh();
-        connect(choices,&QComboBox::currentIndexChanged,choices,refresh);
-    },[&]{
-        const auto newId=desk_.rebook(id,trips.at(choices->currentIndex()),now_());
-        unresolvedOnly_=false;
-        orderFilter_.clear();routeFilter_.clear();orderDay_=QDate();orderStatus_=0;selectedOrder_=newId;
-        showPage(page_,ref(id)+" rebooked as "+ref(newId)+".");
-    });
+    auto refresh=[&]{
+        const auto index=choices->currentRow();if(index<0)return;
+        const auto& trip=trips.at(index);
+        const auto after=data().groupFare(trip,original.riders);
+        const auto delta=after-before;
+        QStringList details;
+        for(const auto& l:trip) {
+            auto assigned=l;
+            assigned.seats=recommendSeats(data(),l,original.party,Strategy::LowFragmentation,Preference::Together);
+            details<<qs(data().shift(l.shift).number)+" seats "+seatsText(assigned);
+        }
+        const auto change=data().arrive(trip.back())-arrival;
+        details<<(!change?"Same arrival":QString("Arrive %1 %2").arg(duration(std::abs(change)),change>0?"later":"earlier"));
+        if(trip.size()==2)details<<duration(data().depart(trip.back())-data().arrive(trip.front()))+" transfer";
+        seats->setText(details.join("    ·    "));
+        fare->setText("Original   "+money(before)+"       New   "+money(after)+"       "+
+                    (delta==0?QString("No fare change"):delta>0?"Extra fare   "+money(delta):"Refund due   "+money(-delta)));
+        method->setEnabled(delta!=0);
+        approve->setChecked(false);
+        approve->setText(delta==0?"Void the original and reissue all tickets":
+                            "Record the simulated "+QString(delta<0?"refund of ":"extra fare of ")+money(std::abs(delta))+" and void the original tickets");
+    };
+    formDialog(this,"Replace "+ref(id)+"    ·    "+QString::number(original.party)+" travellers","Record && reissue",
+        [&](QVBoxLayout* v){
+            auto* old=label(endpoints(data(),original.trip),"strong");old->setMaximumWidth(665);old->setWordWrap(true);v->addWidget(old);
+            v->addWidget(label(dateText(first)+"    ·    "+qs(data().shift(original.trip.front().shift).number)+
+                         "    "+timeText(first)+" → "+timeText(arrival)+"     /     Cancelled","callout"));
+            v->addWidget(choices);v->addWidget(seats);v->addWidget(fare);
+            auto* summary=row();
+            if(user().staff())summary->addWidget(method);
+            else{method->setParent(choices);method->hide();}
+            summary->addWidget(label("Simulation only. No money moves.","muted"),1);v->addLayout(summary);
+            v->addWidget(approve);
+            connect(choices,&QTableWidget::itemSelectionChanged,choices,refresh);
+            choices->setCurrentCell(0,0);refresh();
+        },[&]{
+            require(choices->currentRow()>=0 && approve->isChecked(),"Select a replacement and confirm the adjustment.");
+            const int newId=desk_.rebook(id,trips.at(choices->currentRow()),now_(),method->currentIndex()?Method::Card:Method::Cash);
+            showResult(newId,ref(id)+" voided. Group reissued as "+ref(newId)+".");
+        });
 }
 void Window::saveTicket(int id) {
     desk_.view(id);
@@ -84,6 +106,8 @@ void Window::saveTicket(int id) {
     if (path.isEmpty()) return;
     try {
         exportTicket(data(),id,now_(),path);
+        try{desk_.recordExport(id,now_());}
+        catch(const Error& e){notifyError(Error(std::string("PDF saved, but history could not be updated. ")+e.what()));return;}
         showPage(page_,"Ticket saved to "+path);
     } catch(const Error& e) { notifyError(e); }
 }

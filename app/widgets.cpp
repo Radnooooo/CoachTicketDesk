@@ -1,5 +1,6 @@
 #include "ui.hpp"
 #include <QApplication>
+#include <algorithm>
 #include <QHeaderView>
 #include <QLocale>
 #include <QStyleFactory>
@@ -27,7 +28,7 @@ QPushButton* button(const QString& text, const QString& kind, const QString& id)
     w->setProperty("kind",kind);
     w->setObjectName(id);
     w->setCursor(Qt::PointingHandCursor);
-    w->setMinimumHeight(kind=="detail"?20:36);
+    w->setMinimumHeight(kind=="detail"?20:(kind=="nav" || kind=="active")?30:36);
     return w;
 }
 QVBoxLayout* column(QWidget* parent, int inset, int gap) {
@@ -117,6 +118,10 @@ void formDialog(QWidget* owner, const QString& title, const QString& action,
         try { save(); dlg.accept(); }
         catch (const std::exception& e) { error->setText(QString::fromUtf8(e.what())); error->show(); }
     });
+    // On small or virtual displays QDialog may cap its initial size below
+    // its contents unless we apply the computed minimum after adding fields.
+    dlg.ensurePolished();
+    dlg.setMinimumWidth(std::max(420,v->minimumSize().width()));
     dlg.exec();
 }
 QTableWidget* table(const QStringList& headers, int rows, int stretch) {
@@ -180,6 +185,8 @@ QString theme() {
     #eyebrow { color:#517373; font-size:11px; letter-spacing:1px; font-weight:650; }
     #coachCabin { background:#f6faf9; border:2px solid #c8dcd8; border-radius:23px; }
     #frontGlass { border-top:4px solid #99b9b6; color:#486662; padding-top:4px; font-size:11px; }
+    #gateResult { background:#def3eb; color:#075349; padding:9px; border-radius:6px; }
+    #gateResult[failed="true"] {background:#fce9e4;color:#943d2a;}
     #separation, #callout { background:#fff3dd; color:#814907; padding:9px; border-radius:6px; }
     #rule { background:#dce7e6; }
     QPushButton[kind="link"] { background:transparent; border:0; color:#087868; padding:0 6px; }
@@ -205,7 +212,7 @@ QString theme() {
     QPushButton[kind="danger"] { color: #a23728; border-color: #efcbc5; }
     QPushButton[kind="danger"]:hover { background: #fff1ed; }
     QPushButton[kind="nav"], QPushButton[kind="active"] { color: #c5d9d7; text-align: left; border: 0;
-                  padding: 2px 13px; font-weight: 500; background: transparent; min-height: 33px; }
+                  padding: 2px 13px; font-weight: 500; background: transparent; min-height: 29px; }
     QPushButton[kind="nav"]:hover { background: #214449; }
     QPushButton[kind="active"] { background: #275351; color: #fff; font-weight: 600; }
     QPushButton:disabled { color: #829294; border-color: #e0e9e9; background: #eef3f3; }

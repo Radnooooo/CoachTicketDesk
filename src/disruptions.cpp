@@ -13,10 +13,12 @@ Impact impact(const State& s, int shiftId, Minute now) {
         const auto uses = [=](const Leg& l){return l.shift==shiftId;};
         if (std::none_of(o.trip.begin(),o.trip.end(),uses)) continue;
         if (o.status==Status::Confirmed) {
+            require(!o.scanned(),"Checked-in passengers are already boarding. Cancellation is blocked.");
             require(s.depart(o.trip.front())>now,"A connecting passenger is already travelling. This service cannot be cancelled.");
             result.bookings++;
             result.travellers+=o.party;
-        } else if (o.status==Status::Waiting) {
+        } else if(o.status==Status::Pending) {++result.held;}
+        else if (o.status==Status::Waiting) {
             result.groups++;
             result.waiting+=o.party;
         }

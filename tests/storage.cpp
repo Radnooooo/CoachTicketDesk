@@ -45,6 +45,15 @@ int main(int argc, char** argv) {
             Desk worker(self.data(),[](const State&){},agent);
             require(blockedCommand([&]{other.refund(mine,at(dayOne));}) &&
                     blockedCommand([&]{worker.station("Other");}) && worker.view(mine).id==mine,"Desk permissions");
+            int held=worker.hold({{1,0,4,{}}},{{"Lina",FareType::Student},{"Jun",FareType::Child}},at(dayOne));
+            auto draft=decode(encode(worker.data()));
+            require(draft.order(held).status==Status::Pending && draft.order(held).holdUntil==at(dayOne)+5,"Reload hold");
+            worker.settle(held,Method::Card,at(dayOne)+1);
+            const auto code=worker.view(held).passes.front().code;
+            worker.checkIn(1,code,s.shift(1).start-8);
+            auto checked=decode(encode(worker.data()));
+            require(checked.order(held).passes.front().checked && locate(checked,code).order==held &&
+                checked.log.back().kind==Activity::CheckIn && checked.total(checked.order(held))==2795,"Reload check-in and fare history");
             require(dateOf(s.shift(1).start) == QDate(2027,1,1), "Year rollover");
             require(encode(decode(encode(s))) == encode(s),"JSON round trip");
             Desk interrupted(s,[](const State&){},{Role::Manager,"test.operator"});

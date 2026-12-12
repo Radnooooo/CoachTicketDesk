@@ -125,11 +125,19 @@ int main(int argc,char** argv) {
         click(&w,"seat_0_8");
         get<QLineEdit>(&w,"passenger")->setText("Taylor Quinn");
         require(w.findChild<QLabel*>("separation")->isVisible(),"Warn when a pair is split");
+        get<QLineEdit>(&w,"passenger1")->setText("Riley Quinn");
         shot("seats");
         click(&w,"confirmBooking");
+        require(desk.data().orders.back().status==Status::Pending,"Seat hold");
+        shot("review");
+        click(&w,"issue");
         const auto id=desk.data().orders.back().id;
         require(desk.data().order(id).name=="Taylor Quinn" && desk.data().order(id).trip[0].seats.back()==8,"Manual selection persisted");
         shot("booking");
+        click(&w,"navHistory");
+        require(get<QTableWidget>(&w,"ledger")->rowCount()>=2,"Recorded simulated sale");
+        shot("history");
+        click(&w,"navOrders");
         QTemporaryDir pdfDir;
         require(pdfDir.isValid(),"Ticket directory");
         const auto dir=argc>1 ? QDir(QString::fromLocal8Bit(argv[1])) : QDir(pdfDir.path());
@@ -138,7 +146,7 @@ int main(int argc,char** argv) {
         QFile file(ticket);
         require(file.open(QIODevice::ReadOnly) && file.read(5)=="%PDF-" && file.size()>1000,"Generated ticket PDF");
         auto longNames=desk.data();
-        longNames.orders.back().name="周晓岚 · Taylor Quinn";
+        longNames.orders.back().riders[0].name="周晓岚 · Taylor Quinn";
         for (auto& route : longNames.routes)
             for (auto& stop : route.stops) if (stop.station=="Edinburgh") stop.station=std::string(95,'W');
         exportTicket(longNames,id,now,dir.filePath("unicode.pdf"));
@@ -153,6 +161,7 @@ int main(int argc,char** argv) {
         click(&w,"navSearch");
         click(&w,"wait");
         get<QLineEdit>(&w,"passenger")->setText("Bea Li");
+        get<QLineEdit>(&w,"passenger1")->setText("Ren Li");
         click(&w,"confirmBooking");
         require(desk.data().orders.back().status==Status::Waiting,"Standby");
         shot("queue");
@@ -206,8 +215,9 @@ int main(int argc,char** argv) {
         require(dialogOk && desk.data().order(4).status==Status::Disrupted,"Cancellation from table");
         shot("disrupted");
         acceptDialog([&](QWidget* d){
-            auto* list=get<QComboBox>(d,"replacements");
-            require(list->count()>0,"No alternatives");
+            auto* list=get<QTableWidget>(d,"replacements");
+            require(list->rowCount()>0 && get<QLabel>(d,"priceChange")->text().contains("22.50"),"Exact change for replacement");
+            get<QCheckBox>(d,"approveChange")->click();
             if (argc>1) d->grab().save(dir.filePath("alternatives.png"));
         });
         click(&w,"replan");
@@ -233,6 +243,18 @@ int main(int argc,char** argv) {
         const auto cell=grid->findItems("K515",Qt::MatchExactly);
         require(!cell.isEmpty() && grid->item(cell.front()->row(),6)->text()=="This shift has departed",
                 "Update open service table at departure");
+        Desk gateDesk(sample(today),[](const State&){},{Role::Clerk,"morgan"});
+        Window boarding(gateDesk,[&]{return at(today.addDays(1),QTime(7,35));});boarding.show();settle();
+        click(&boarding,"navGate");
+        auto* gate=get<QComboBox>(&boarding,"gateService");
+        gate->setCurrentIndex(gate->findData(1));gate->activated(gate->currentIndex());settle();
+        const auto& booking=gateDesk.data().order(1);
+        const auto code=qs(booking.passes.front().code);
+        get<QLineEdit>(&boarding,"scan")->setText(code);click(&boarding,"checkIn");
+        require(gateDesk.data().order(1).scanned(),"Check in from desk");
+        if(argc>1)boarding.grab().save(dir.filePath("gate.png"));
+        get<QLineEdit>(&boarding,"scan")->setText(code);click(&boarding,"checkIn");
+        require(get<QLabel>(&boarding,"gateResult")->property("failed").toBool(),"Reject duplicate scan");
         std::cout<<"PASS  passenger booking, changes, manual seats, refund, standby and administration\n";
     } catch(const std::exception& e) { std::cerr<<"FAIL  "<<e.what()<<'\n'; return 1; }
 }

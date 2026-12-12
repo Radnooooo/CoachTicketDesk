@@ -45,6 +45,12 @@ QString seatsText(const Leg&);
 QStringList stations(const State&);
 QString endpoints(const State&, const Trip&);
 QString theme();
+QImage ticketSymbol(const std::string& code,int unit=6);
+QString fareTitle(FareType);
+QString actionTitle(Activity);
+QString methodTitle(Method);
+QString signedAmount(int);
+QString ticketState(const State&,const Order&,Minute);
 void exportTicket(const State&, int id, Minute now, const QString& path);
 void formDialog(QWidget* owner, const QString& title, const QString& action,
                 const std::function<void(QVBoxLayout*)>& build, const Action& save);
@@ -52,7 +58,7 @@ QTableWidget* table(const QStringList& headers, int rows, int stretch);
 void cells(QTableWidget* t, int index, const QStringList& values);
 
 std::optional<Session> signIn(Accounts& accounts);
-enum class Page { Today, Settings, Search, Seats, Bookings, Queue, Dashboard, Stations, Routes, Shifts, Orders, Standby };
+enum class Page { Today, Settings, Review, Gate, History, Search, Seats, Bookings, Queue, Dashboard, Stations, Routes, Shifts, Orders, Standby };
 class Window final : public QMainWindow {
 public:
     Window(Desk& desk, std::function<Minute()> now, Storage* store = nullptr, Accounts* accounts = nullptr);
@@ -70,6 +76,17 @@ private:
     void closeEvent(QCloseEvent*) override;
     void navigate(Page);
     void today();
+    void gate();
+    void history();
+    void review();
+    void ticketBook(int id);
+    void receipt(int id);
+    void showResult(int id,const QString& message);
+    int gateShift_=0;
+    QDate gateDay_,historyDay_;
+    QString scanResult_;
+    bool scanError_=false;
+    bool historyAll_=false;
     void settings();
     QWidget* bookingDetail(int id);
     void newSale();

@@ -15,7 +15,7 @@ constexpr int rounds = 600000;
 QString canonical(const QString& user) { return user.trimmed().toLower(); }
 bool validUsername(const QString& name) {
     static const QRegularExpression pattern("^[a-z0-9][a-z0-9._-]{2,31}$");
-    return pattern.match(name).hasMatch();
+    return name!="system" && pattern.match(name).hasMatch();
 }
 QByteArray derive(const QString& password, const QByteArray& salt) {
     auto key = QPasswordDigestor::deriveKeyPbkdf2(QCryptographicHash::Sha256,password.toUtf8(),salt,rounds,32);

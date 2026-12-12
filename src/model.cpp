@@ -38,10 +38,14 @@ const Route& State::route(const std::string& code) const {
     return lookup(routes, [&](const Route& r){ return r.code == code; }, "route");
 }
 const Shift& State::shift(int id) const {
-    return lookup(shifts, [id](const Shift& s){ return s.id == id; }, "service");
+    auto it=std::lower_bound(shifts.begin(),shifts.end(),id,[](const Shift& s,int key){return s.id<key;});
+    require(it!=shifts.end() && it->id==id,"Unknown service.");
+    return *it;
 }
 const Order& State::order(int id) const {
-    return lookup(orders, [id](const Order& o){ return o.id == id; }, "booking");
+    auto it=std::lower_bound(orders.begin(),orders.end(),id,[](const Order& o,int key){return o.id<key;});
+    require(it!=orders.end() && it->id==id,"Unknown booking.");
+    return *it;
 }
 const std::vector<Stop>& State::stops(int id) const { return route(shift(id).route).stops; }
 Minute State::depart(const Leg& l) const { return shift(l.shift).start + stops(l.shift).at(l.from).departure; }
@@ -130,7 +134,7 @@ void State::validate() const {
         require(o.owner.empty() || validLabel(o.owner), "Invalid owner.");
         require(validLabel(o.name), "Enter a passenger name of up to 96 UTF-8 bytes.");
         require(o.created > 0, "Invalid order time.");
-        const bool historical = o.status!=Status::Confirmed && o.status!=Status::Waiting;
+        const bool historical = !o.occupied() && o.status!=Status::Waiting;
         validateTrip(*this, o.trip, o.created, o.party, historical);
         const bool standby = o.status == Status::Waiting || o.status == Status::Withdrawn || o.status == Status::Closed;
         if (o.status==Status::Disrupted || o.status==Status::Rebooked || o.status==Status::Closed)
@@ -151,7 +155,7 @@ void State::validate() const {
             for (int seat : l.seats) {
                 require(seat >= 1 && seat <= shift(l.shift).capacity && distinct.insert(seat).second,
                         "Invalid or duplicate seat.");
-                if (o.status == Status::Confirmed) {
+                if (o.occupied()) {
                     for (int i = l.from; i < l.to; ++i)
                         require(occupied.emplace(l.shift, i, seat).second, "Seat conflict on this segment.");
                 }
@@ -161,5 +165,6 @@ void State::validate() const {
                         "This passenger is already waiting for this journey.");
         }
     }
+    validateSales(*this);
 }
 } // namespace coach

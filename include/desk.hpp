@@ -41,7 +41,7 @@ struct Leg {
     std::vector<int> seats;
 };
 using Trip = std::vector<Leg>;
-enum class Status { Confirmed, Waiting, Refunded, Withdrawn, Disrupted, Rebooked, Closed };
+enum class Status { Confirmed, Waiting, Refunded, Withdrawn, Disrupted, Rebooked, Closed, Pending, Voided };
 enum class Strategy { FirstFit, BestFit, LowFragmentation };
 enum class Preference { Together, Window, Aisle, Any };
 enum class Sort { Earliest, Cheapest, FewestChanges };
@@ -53,6 +53,20 @@ struct Session {
     bool staff() const { return role != Role::Passenger; }
     bool manager() const { return role == Role::Manager; }
 };
+enum class FareType { Adult, Student, Child };
+struct Rider { std::string name; FareType type = FareType::Adult; };
+struct Pass { std::string code; Minute checked = 0; };
+enum class Method { None, Cash, Card, SelfService, Standby };
+enum class Activity { Hold, Sale, Release, Refund, Exchange, CheckIn, Export,
+                      Join, Withdraw, Promotion, Disruption, QueueClosed, Cancel };
+struct Log {
+    Minute when = 0;
+    std::string actor;
+    Activity kind = Activity::Sale;
+    int order = 0, service = 0, amount = 0; // signed simulated pence
+    Method method = Method::None;
+    std::string note{};
+};
 struct Order {
     int id = 0;
     std::string name;
@@ -63,12 +77,18 @@ struct Order {
     bool promoted = false;
     int replacement = 0;
     std::string owner{};
+    std::vector<Rider> riders{};
+    std::vector<Pass> passes{}; // leg-major, then passenger
+    Minute holdUntil = 0;
+    bool occupied() const {return status==Status::Confirmed || status==Status::Pending;}
+    bool scanned() const;
 };
 struct State {
     std::vector<std::string> stations;
     std::vector<Route> routes;
     std::vector<Shift> shifts;
     std::vector<Order> orders;
+    std::vector<Log> log{};
     const Route& route(const std::string& code) const;
     const Shift& shift(int id) const;
     const Order& order(int id) const;
@@ -76,6 +96,8 @@ struct State {
     Minute depart(const Leg& leg) const;
     Minute arrive(const Leg& leg) const;
     int fare(const Trip& trip) const;
+    int total(const Order& order) const;
+    int groupFare(const Trip& trip,const std::vector<Rider>& riders) const;
     void validate() const;
 };
 struct Query {
@@ -91,7 +113,7 @@ struct Results {
 };
 
 struct Impact {
-    int bookings = 0, travellers = 0, groups = 0, waiting = 0;
+    int bookings = 0, travellers = 0, groups = 0, waiting = 0, held = 0;
 };
 Impact impact(const State&, int shiftId, Minute now);
 std::vector<Trip> alternatives(const State&, int orderId, Minute now);
@@ -104,6 +126,13 @@ std::vector<int> recommendSeats(const State&, const Leg&, int party, Strategy, P
 Results search(const State&, const Query&, Minute now);
 int booked(const State&, int shiftId, int segment);
 std::string statusText(const Shift&, Minute now);
+
+int priceFor(int fare,FareType type);
+void migrateRiders(Order& order);
+void issuePasses(Order&);
+void validateSales(const State& state);
+struct Scan { int order,leg,rider; };
+Scan locate(const State&,const std::string& code);
 
 class Desk {
 public:
@@ -118,15 +147,24 @@ public:
     int schedule(Shift value, Minute now);
     int buy(Trip trip, int party, const std::string& name, Minute now,
             Strategy strategy = Strategy::LowFragmentation);
-    int join(Leg leg, int party, const std::string& name, Minute now);
-    std::vector<int> refund(int id, Minute now);
+    int join(Leg leg, int party, const std::string& name, Minute now,std::vector<Rider> people={});
+    int hold(Trip trip,std::vector<Rider> people,Minute now);
+    void settle(int id,Method method,Minute now);
+    void release(int id,Minute now);
+    bool expire(Minute now);
+    Scan checkIn(int service,const std::string& pass,Minute now);
+    void recordExport(int order,Minute now);
+    std::vector<int> refund(int id, Minute now, Method method=Method::Cash);
     void withdraw(int id, Minute now);
     Impact cancel(int shiftId, Minute now);
-    int rebook(int id, Trip replacement, Minute now);
+    int rebook(int id, Trip replacement, Minute now, Method method=Method::Cash);
 private:
     Session session_;
     State state_;
     Save save_;
     void commit(State next);
+    int book(Trip trip,std::vector<Rider> people,Minute now,Strategy strategy,bool pending);
+    std::vector<int> promote(State& next,Minute now) const;
+    Method channel(Method method) const;
 };
 } // namespace coach
