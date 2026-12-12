@@ -1,5 +1,7 @@
 # CoachTicketDesk 使用指南
 
+v6 购票时逐人填写姓名和票种。点 Review booking 后最多保留座位 5 分钟，点 Issue tickets 才会签发模拟车票。只模拟记账，应用不会收款，也不会要求卡号。可在订单里查看 Boarding passes 或导出 PDF。Check-in 按班次和票号检票，Activity 记录事件。停班改签时选择替代方案，核对并勾选差额后点 Record & reissue。
+
 v5 首次启动可创建本地管理员，或在下方选择 Manager 并点击 Open practice desk 临时体验。普通模式只导入初始时刻表。练习模式的操作不会写入车站数据。旅客账号仅能操作本人订单。以下 v4 场景请从 Sell tickets 选择次日，管理订单使用 Bookings，报表使用 Reports。
 
 本项目用 C++17、Qt 6 Widgets 和 CMake 实现。界面采用英文，示例使用虚构的苏格兰班次和英镑票价。所有操作都在本机完成，不连接车站系统，也不收取或退回真实款项。

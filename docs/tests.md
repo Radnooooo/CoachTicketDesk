@@ -55,3 +55,7 @@ A normal CTest run contains five test programs or modes. The desktop workflow us
 ## v5 regression checks
 
 Five local test suites passed. An identically named passenger could not see or refund someone else's booking. The ticket agent could view the booking but could not change stations. A disabled account failed to sign in. After changing a passphrase only the new one worked. Registration, manager bootstrap protection, practice isolation, role navigation, split pair warnings, persistent date filters, booking lookup and timed departures were checked. The sign-in and desk windows were reviewed at desktop size, with search also at 960 × 640.
+
+## v6 regression checks
+
+Six local suites passed. The sales suite verified mixed fares, a two-coach hold, crash-safe settlement, release, expiry, automatic promotions, rejected duplicate sales and check-ins, blocked wrong-service checks, invalidated passes and a zero balance after exchange and refund. Storage retained mixed fares, IDs, check-in time and history through a JSON round trip. The real widget test booked two passengers, issued passes, checked a manifest and rejected a second scan, then verified that a £130.00 five-person booking had a £22.50 refund due on a £107.50 replacement. The four pages of the two-person connecting PDF were rasterised at 125 DPI. Apple's Core Image detector decoded four distinct codes matching the four printed references. No physical scanner or payment terminal was used.

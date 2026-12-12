@@ -1,5 +1,9 @@
 # CoachTicketDesk
 
+**v6.0.0 · Simulated ticket lifecycle** — Enter each traveller, review a time-limited seat hold, record a simulated sale and open the boarding passes. Use Check-in with the number on a pass. Activity shows the local event log. No cards, accounts at banks, payment providers or external services are involved.
+
+![Review a held ticket](docs/images/review.png)
+
 **v5.0.0 · Local workspaces** — On first launch create a manager or open a temporary practice desk. Use the Manager practice profile and select tomorrow for the sample cases below. Ticket agents can sell, refund and rebook. Passenger access is limited to records created by the signed-in passenger. The v4 recording below shows the previous layout.
 
 ![Desk home](docs/images/today.png)

@@ -41,3 +41,7 @@ The repository records AI-assisted implementation and verification. It makes no 
 The manager sets up the device, can add or disable staff accounts and can view and change the timetable. A ticket agent starts with the next departures and can open a new sale or look up an existing booking. Passengers can register and can only operate their own bookings. Practice mode is temporary. First-time local use seeds the timetable without sample sales. Namesakes and legacy unassigned orders remain separate.
 
 Search shows lowest daily totals, direct and connecting options, fastest journeys, recent searches and expandable stops. The cabin recommends seats without exposing the allocator. A warning identifies separated groups. Staff have a model-backed list with detail, service, status and date filters. Keyboard shortcuts include New, Find, Ctrl/Cmd+J and Ctrl/Cmd+comma.
+
+## v6.0.0 • Sales, replacements and check-in
+
+Record names and fare classes for up to eight people. Review a five-minute seat hold and issue a pass for each traveller and leg. Scan a local code into the selected service, or enter the number by hand. A hold can be released or resumed in Bookings. All adjustments are simulations. The rebooking list compares departure times, arrival, route, seats and group fare against the original. Acknowledging the adjustment and confirming reissues all legs atomically.
