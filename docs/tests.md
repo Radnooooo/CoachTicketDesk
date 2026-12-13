@@ -59,3 +59,11 @@ Five local test suites passed. An identically named passenger could not see or r
 ## v6 regression checks
 
 Six local suites passed. The sales suite verified mixed fares, a two-coach hold, crash-safe settlement, release, expiry, automatic promotions, rejected duplicate sales and check-ins, blocked wrong-service checks, invalidated passes and a zero balance after exchange and refund. Storage retained mixed fares, IDs, check-in time and history through a JSON round trip. The real widget test booked two passengers, issued passes, checked a manifest and rejected a second scan, then verified that a £130.00 five-person booking had a £22.50 refund due on a £107.50 replacement. The four pages of the two-person connecting PDF were rasterised at 125 DPI. Apple's Core Image detector decoded four distinct codes matching the four printed references. No physical scanner or payment terminal was used.
+
+## v6.0.1 macOS startup regression
+
+On Apple Silicon with macOS 26.6.2 and Qt 6.8.3, v6.0.0 exited normally with a visible Cocoa plugin, aborted with exit status 134 after marking only that file hidden, and exited normally again after clearing the flag. Its bytes were identical throughout.
+
+The macOS packaging script runs the extracted app with the native Cocoa backend and a clean environment. It repeats the launch with the hidden flag set, checks the flag is preserved, verifies the app signature and checks for leftover temporary plugin directories. Removing the plugin from the test copy must return status 1 with a diagnostic. The output ZIP is published only after all checks pass.
+
+All six local suites passed. With the build kit moved aside, Launch Services opened v6.0.1 from a path containing spaces and Chinese characters with both visible and hidden plugins. The loader trace showed all five Qt frameworks inside the app.

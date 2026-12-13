@@ -3,16 +3,31 @@
 #include <QMessageBox>
 #include <QStandardPaths>
 #include <QTemporaryDir>
+#include <algorithm>
 #include <iostream>
+#ifdef Q_OS_MACOS
+#include "macplugins.hpp"
+#endif
 
 int main(int argc, char** argv) {
+    const bool smoke = std::any_of(argv + 1, argv + argc, [](const char* arg) {
+        return qstrcmp(arg, "--smoke") == 0;
+    });
+#ifdef Q_OS_MACOS
+    // Keep the private plugin directory alive until after QApplication shuts down.
+    std::optional<QTemporaryDir> macPlugins;
+    if (!prepareMacPlugins(macPlugins)) {
+        std::cerr << "Cannot prepare the bundled Qt plugins. Extract a fresh copy of CoachTicketDesk.\n";
+        if (!smoke) showMacPluginError();
+        return 1;
+    }
+#endif
     QApplication app(argc,argv);
     app.setApplicationName("CoachTicketDesk");
     app.setOrganizationName("Coach");
     app.setApplicationVersion(COACH_VERSION);
     app.setStyleSheet(ui::theme());
     app.setWindowIcon(QIcon(":/resources/coach.png"));
-    const bool smoke=app.arguments().contains("--smoke");
     try {
         std::unique_ptr<QTemporaryDir> temp;
         if (smoke) {

@@ -45,3 +45,7 @@ Search shows lowest daily totals, direct and connecting options, fastest journey
 ## v6.0.0 • Sales, replacements and check-in
 
 Record names and fare classes for up to eight people. Review a five-minute seat hold and issue a pass for each traveller and leg. Scan a local code into the selected service, or enter the number by hand. A hold can be released or resumed in Bookings. All adjustments are simulations. The rebooking list compares departure times, arrival, route, seats and group fare against the original. Acknowledging the adjustment and confirming reissues all legs atomically.
+
+## v6.0.1 • macOS startup
+
+Qt can skip a bundled plugin marked hidden by macOS. Before opening a window, the app makes a private temporary copy of each hidden Qt plugin and adds that directory to the plugin search path. The directory is removed on normal exit. A missing Cocoa plugin now produces a native error message before Qt starts. The application identifier and local data format are unchanged.

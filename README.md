@@ -1,5 +1,7 @@
 # CoachTicketDesk
 
+**v6.0.1 · macOS startup fix** — A hidden Cocoa plugin could make the app quit before sign-in. The updated app can start with hidden Qt plugins and uses the same accounts and bookings as v6.0.0.
+
 **v6.0.0 · Simulated ticket lifecycle** — Enter each traveller, review a time-limited seat hold, record a simulated sale and open the boarding passes. Use Check-in with the number on a pass. Activity shows the local event log. No cards, accounts at banks, payment providers or external services are involved.
 
 ![Review a held ticket](docs/images/review.png)

@@ -8,7 +8,7 @@ v5 首次启动可创建本地管理员，或在下方选择 Manager 并点击 O
 
 ## 运行
 
-- **macOS** 解压对应的 ZIP，打开 CoachTicketDesk.app。本地构建的包使用临时签名，未经 Apple 公证。若系统拒绝运行，可按下方命令从源码构建。
+- **macOS** 完整解压 ZIP，打开 CoachTicketDesk.app。v6.0.1 修复了 Cocoa 插件被标记为隐藏时的启动闪退。升级时先退出旧版，再替换应用即可，原账号和订单继续保留。若提示缺少界面插件，请从完整的压缩包重新解压。应用采用临时签名，未经 Apple 公证。若系统拒绝运行，可按下方命令从源码构建。
 - **Windows x64** 先完整解压 ZIP，再运行 CoachTicketDesk.exe。请将 DLL 和 platforms 等子目录留在原位。打包脚本同时检查 Qt 和 MSVC 的运行库。
 - **从源码编译** 见 [README](../README.md)。本机若保留了开发时的项目内 Qt 工具，可在项目根目录运行以下命令。新克隆的仓库不含该工具目录，需把 QT_ROOT 指向已安装的 Qt 6 桌面套件。
 
