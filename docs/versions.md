@@ -49,3 +49,12 @@ Record names and fare classes for up to eight people. Review a five-minute seat 
 ## v6.0.1 • macOS startup
 
 Qt can skip a bundled plugin marked hidden by macOS. Before opening a window, the app makes a private temporary copy of each hidden Qt plugin and adds that directory to the plugin search path. The directory is removed on normal exit. A missing Cocoa plugin now produces a native error message before Qt starts. The application identifier and local data format are unchanged.
+
+## v6.3.0 • Console, linked returns and connection recovery
+
+- Search a public timetable, edit a seat hold and use the same station from the C++17 console or the Qt desktop. Only one client can open the station at a time.
+- Assign seats per traveller. Reserve and issue a return trip together, then manage each direction independently. Refund individual unused tickets and preserve the remaining passes.
+- Check in from the manifest, undo an incorrect scan, record delays and replace the second leg of an affected connection. Retain the original departure times and the first boarding.
+- Preview recurring schedules, reconcile transactions and validate a backup before restoring it. See the [test record](tests.md) and [practice guide](quickstart.zh-CN.md).
+
+Close both clients and back up the complete station directory before opening an older station. Saving writes schema 7. Earlier applications require their original data files.

@@ -117,7 +117,7 @@ if(BUILD_TESTING)
   set_tests_properties(interface launch PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 50)
 endif()
 
-if(BUILD_TESTING AND UNIX)
+if(BUILD_TESTING)
   add_executable(coach_demo EXCLUDE_FROM_ALL tests/demo.cpp)
   target_link_libraries(coach_demo PRIVATE coach_ui)
   coach_sample(coach_demo)

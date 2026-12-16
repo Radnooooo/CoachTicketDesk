@@ -1,75 +1,90 @@
-# Technical notes
+# Design and operating rules
 
-## Scope
+The station has one local clock and one writer. It must sell only continuous seats on future departures, keep boarding passes traceable and recover from a failed change. The same C++17 model serves the console and Qt. Prices, receipts and refunds simulate transactions.
 
-The supplied specification describes a ticket desk for a daily coach timetable. The [V1 roadmap](https://chatgpt.com/s/t_6b1caf47224c8191ba525d912429e210) adds a Qt desktop interface for macOS and Windows, multi-stop inventory, automatic seat allocation and transfers. The sample network follows the Scottish journey examples. No connection to a real transport operator is implied.
+![Architecture of both clients and the shared booking model](../figures/system-architecture.png)
 
-## Data and time
+[Editable architecture](../figures/system-architecture.md) · [Mermaid source](../figures/system-architecture.mmd)
 
-Stations have unique names. Routes have unique codes and 2–30 ordered stops. Each stop holds arrival and departure minutes relative to the first departure and the cumulative fare in pence. Times and fares must increase along a journey. Services refer to routes and store a start, capacity and unique number per operating date. Repeated numbers on different dates are separate services.
+## Modules and interfaces
 
-The application models one local timetable in civil minutes and does not convert time zones or disambiguate daylight saving transitions. A ticket closes at its boarding stop's departure minute. A coach may still accept travellers at later stops. A through booking becomes non-refundable when its first leg departs. Times beyond midnight retain their dates. Timetable changes on a service with order history are restricted to safe capacity changes. Station renames cascade to routes.
+| Responsibility | Files | Inputs and outputs |
+|---|---|---|
+| Console | `cli/main.cpp`, `cli/storage.cpp`, `cli/digest.cpp` | Read one line at a time, parse bounded numbers and dates, authenticate a role and submit commands. Print fares, passes and rejection messages. |
+| Desktop navigation and station access | `app/main.cpp`, `session.cpp`, `window.cpp`, `accounts.cpp` | Open local data or a temporary exercise, log in and expose the permitted pages. Qt owns child widgets through parent relationships. |
+| Customer and agent screens | `app/search.cpp`, `booking.cpp`, `receipt.cpp`, `orders.cpp`, `replan.cpp`, `gate.cpp` | Convert form values to a query, itinerary, riders and requested seats. Show the ticket, its history and valid follow-up actions. |
+| Station operations | `app/counter.cpp`, `operations.cpp`, `dashboard.cpp` | Select services, show the affected orders, preview schedule changes and inspect utilisation or transactions. |
+| Drawing and export | `app/widgets.cpp`, `graphics.cpp`, `ticket.cpp`, `qr.cpp` | Render accessible controls and local ticket identifiers. PDF output is one page per usable rider and leg. |
+| Core model | `include/desk.hpp`, `src/model.cpp`, `desk.cpp`, `sales.cpp` | Validate a State, obtain an order ID from hold, record issue or refund, and resolve a pass to its service, rider and leg. All commands recheck the session. |
+| Planning | `src/planner.cpp`, `groups.cpp`, `schedule.cpp`, `disruptions.cpp` | Map stops, dates, party size and service changes to journeys, seat assignments, conflicts and replacement choices. |
+| Reporting | `include/analytics.hpp`, `src/analytics.cpp` | Aggregate service loads, active fares, missed boardings and operator totals from orders and signed ledger events. |
+| Persistence | `src/json.cpp`, `snapshot.cpp`, `calendar.cpp`, `app/storage.cpp`, `cli/storage.cpp` | Decode UTF-8 JSON, migrate legacy records, check references, commit a complete station file and project CSV views. |
 
-## Seat allocation
+### Main calls
 
-A leg from stop i to stop j occupies segments [i, j). The same seat can be used again at stop j. A passenger needs one seat free across the entire leg. Per-segment totals alone cannot prove this. No one changes seats during a leg. The booked figure on the service table is the maximum occupied seat count on any segment.
+1. `search(state, query, now)` returns bookable journeys and separate direct standby results. `available` checks seats across a whole leg. `recommendSeats` proposes concrete seats before checkout.
+2. `Desk::hold` receives an itinerary, travellers and local time. `holdReturn` validates both directions before returning the outward order ID. `settle` issues every pass in the reservation. A hold ends at the earlier of five minutes and first boarding.
+3. `Desk::checkIn(service, code, now)` returns the matched booking, leg and rider. The code must belong to the selected departure and be unused. Corrections go through `undoCheckIn` and create a separate event.
+4. `refundRiders` accepts original passenger indices. `refund` accepts the entire remaining group. Both return any promoted order IDs. `rebook` takes a replacement trip and returns a new reference. The old reference is kept for history.
+5. `Desk::commit` validates a candidate copy, calls its injected save function, then publishes the copy. A failed validation or failed primary write leaves the prior state intact. Persist IDs across calls because references to orders can expire on commit.
 
-| Method | Ranking rule |
-| --- | --- |
-| First fit | Lowest seat number |
-| Best fit | Fewest unused segments in the free run surrounding the request |
-| Reduce fragmentation | Fewest remaining nonempty pieces, then best fit, then seat number |
+![Ticket sales, use and after-sales actions](../figures/ticket-lifecycle.png)
 
-The allocator finds the nearest occupied intervals around the requested range. The third rule is a heuristic. A lower local score does not guarantee more sales on every workload.
+[Editable ticket lifecycle](../figures/ticket-lifecycle.md) · [Mermaid source](../figures/ticket-lifecycle.mmd)
 
-## Search and transactions
+## Time, fares and seat allocation
 
-The planner matches boarding stations and groups possible second legs by transfer station. It accepts direct journeys or one change of 20–180 minutes with enough continuous seats on both coaches. Journey sorting uses arrival, total price or change count as the primary key. A full direct coach has a separate waiting list. A party of 1–8 is accepted only in full.
+Times are civil minutes since 1970-01-01 on one timetable. Stop offsets support journeys crossing midnight. The system does not convert time zones or disambiguate daylight-saving changes. A service number is unique on its scheduled operating date. The timetable uses the current expected departure. At the exact departure minute the sale and voluntary refund windows are closed. An intermediate stop may still be open for a later boarding. Cancelled services never depart and retain the involuntary refund route.
 
-A command modifies a candidate state. Validation checks references, stop bounds, group sizes and uniqueness of every confirmed service/segment/seat tuple. The store saves the candidate before the desk replaces its live state. A refund releases the whole order. Waiting requests are scanned in ID order and assigned only when the whole party fits, skipping expired or infeasible requests. Large groups can wait longer under this policy. There are no networked concurrent sales.
+For a leg from stop i to j, the occupied sections form the half-open interval [i, j). Seat 4 can be sold for A–B and then for B–C. A sale A–C needs the same physical seat free throughout. The timetable shows the largest confirmed load on one section. Occupancy includes temporary holds. These peaks may occur on different sections. The through-seat count checks the entire itinerary.
 
-## Persistence and recovery
+The planner groups second legs by transfer station. Direct travel and one change of 20–180 minutes are supported. Sort keys include arrival, total fare and number of changes. Each transaction covers the full group of 1–8. Waiting requests are scanned by increasing order ID. A group that cannot fit is skipped until it fits. This can make larger groups wait longer. Queue rank counts older, unexpired requests on overlapping sections. A seat release, capacity increase or suitable service change re-evaluates eligibility.
 
-The authoritative snapshot is UTF-8 JSON in `data/desk.json` under the operating system's per-user application data directory. A Qt lock prevents two writers. A validated prior snapshot is copied to `previous.json`. QSaveFile commits replacements atomically. If loading fails, recovery requires confirmation and preserves a damaged primary file before replacing it. The backup can be one transaction behind. The read-only projections `shifts.csv` and `waitlist.csv` are regenerated on save and load. An export failure produces a warning without reversing an already committed JSON transaction. Do not edit the CSVs as inputs.
+The full adult fare is the difference between cumulative stop fares. Student and child tickets pay 80% and 50% respectively, rounded half up for each traveller and coach in integer pence. A refund uses the original fare category. An exchange records the new total minus the remaining original fare. An owner name is distinct from a displayed traveller name.
 
-Passenger and operations views are local workflows, not authorization boundaries. The application has no user accounts and stores no passwords. Passenger names and trip details are readable to the operating system account. Do not enter sensitive personal information.
+## Changes after issue
 
-## Group seats and reproducible comparison
+- The pass index is the leg index times the original party size plus the rider index. Partial refunds mark original slots as refunded. Surviving names, seats and printed codes retain their positions. Whole refunds exclude previously refunded fares.
+- Boarding opens 60 minutes before that rider's stop. A transfer requires a checked first coach that has arrived. Check-in is rejected for a wrong service, a withdrawn or replaced pass, a duplicate scan or an invalid connection. Staff may reverse an erroneous scan before departure if no later leg has been checked.
+- A linked return requires reversed endpoints and a return after arrival. Its two holds settle, release or expire together. The confirmed directions remain linked but can be changed independently, subject to chronology. A return uses available seats in both directions. Standby is available for direct one-way services.
+- Voluntary exchanges need the same endpoints and an unused future ticket. A temporary inventory view frees the old seats while searching, so a full first coach can be reused. Confirming revalidates all legs and issues a fresh ticket. Cancellation is blocked for affected confirmed trips already under way or checked in.
+- The scheduled time stays fixed. The current shift delay determines expected times. Each leg retains its delay at purchase so timetable changes do not make historical sales unreadable. A gap under 20 minutes flags the connection. The system withholds unusable second-leg codes and can replace just that coach, preserving earlier seats and actual boarding times. Unsuitable unpaid holds release together.
+- Ticket state after departure is calculated from times and per-rider check-ins. A wholly missed trip, a partly used trip and a completed trip remain visible. Ordinary past departures cannot be refunded. Previously exported PDFs are static. Only the live local register can authorise boarding.
 
-The four-seat row is arranged as two pairs and an aisle. For a group, the planner considers up to 16 subsets of each row. It keeps the best partial plan per traveller count, preferring fewer rows, then more intact pairs, then a lower combined strategy rank. Adjacent seats cannot be promised if the vehicle is fragmented. Window and aisle modes stably move the requested seats to the front of the selected strategy's ranking. A preference is optional. The user can always inspect and change the selected seats before confirming.
+## Storage contract
 
-Run `build/coach_compare` (Windows `build/Release/coach_compare.exe`) for an in-memory comparison. Seed 7719 drives 50 independent fictitious services with 12 seats, 8 segments and 55 single-rider requests each. Origin indices are sampled uniformly by remainder, followed by a downstream destination. Long journeys span at least four segments. No refunds or queues are included. The time covers the complete test loop including validation and copying. One Apple Silicon release run gave these results.
+| File | Meaning |
+|---|---|
+| `desk.json` | Authoritative schema 7. Stations, ordered routes with stop offsets, shifts, orders and history. Read support for schemas 1–7. No fabricated cash history for imported tickets. |
+| `previous.json` | Previously validated station snapshot after a subsequent successful save. A recovery may lose the latest transaction. Recovery preserves a damaged primary file separately. |
+| `accounts.json` | Account ID, role, enabled flag, salt, derived key and password reset log. Manager-only recovery checks that passenger owners exist. Business backups omit credentials. |
+| `shifts.csv` | Read-only view of schedule, endpoints, duration, capacity, booked peak, cancellation, delay, expected time and occupied peak. |
+| `waitlist.csv` | Waiting records with order ID, service, passenger, stops and party. Expired requests keep their history but cannot be promoted. |
 
-| Method | Sold / 2,750 | Long trips sold / 799 | Seat segments used / 4,800 | Elapsed ms |
-| --- | ---: | ---: | ---: | ---: |
-| First fit | 1,666 | 374 | 3,991 | 26.89 |
-| Best fit | 1,668 | 372 | 4,003 | 17.65 |
-| Reduce fragmentation | 1,668 | 372 | 4,003 | 17.62 |
+Schemas 2–4 introduced cancellation, ownership and per-traveller tickets. Schema 5 added refunds by rider. Schema 6 added reciprocal return links. Schema 7 distinguishes a recorded delay from the current estimate. Keep backups when moving forward. Older binaries cannot read newer files.
 
-Both run-aware methods sold two additional tickets and used twelve more seat segments, while accepting two fewer long trips. The matching totals do not imply equivalent algorithms. Timings vary by machine and run order. These synthetic results cannot establish a universal winner.
+The Qt writer uses QSaveFile. The console stages data beside the target before replacement with std::filesystem. Both take exclusive locks and reject a concurrently opened station. A failed CSV refresh reports a warning and can be repeated from JSON. The CSVs are derived views. Editing a CSV does not update the register. A forced console exit may leave an empty `console.lock` directory. Verify that no writer is running before removing it.
 
-## Daily report
+The desktop uses QPasswordDigestor and the console implements the same PBKDF2-HMAC-SHA256 format with 600,000 iterations, a random 16-byte salt and a 32-byte key. The handoff test authenticates a desktop account via the CLI. Password reset preserves the account's enabled flag. Filesystem access by the local operator is trusted. Qt Network is used for local key derivation. There is no network service.
 
-Boardings count each traveller once per coach. A connecting passenger boards twice. Revenue is the sum of the confirmed fare on each leg multiplied by party size, assigned to each service's start date. Utilization divides occupied seat segments by all offered seat segments, without weighting distance. Waitlist counts include only requests whose boarding time is still ahead. Queue position counts earlier active requests with overlapping segments on that coach. It is not a guarantee because the entire group must fit.
+## Measurement and limitations
 
-The capacity preview runs the normal schedule command against a private copy with a no-op save callback. The button to review the change opens a separate confirmation. The real command revalidates the service and processes the queue in a single save. The daily CSV contains service-level aggregates only.
+Confirmed fares are assigned to the scheduled date of each coach. Occupancy divides paid seat-sections by offered seat-sections. The no-show denominator counts active rider-legs whose boarding time has passed. The activity ledger follows the time of each transaction. Outflows include both refunds and negative exchange differences. A balance for an individual day can differ from the value of that day's services.
 
-## Disruptions and history
+For group seating, the four-seat row consists of two pairs separated by an aisle. At most 16 subsets per row are considered. The best partial plan for each group size favours fewer rows, intact adjacent pairs, then preference rank. On a fragmented vehicle, adjacency is not guaranteed.
 
-Cancelling a service is irreversible and blocked once the service or any affected confirmed journey has started. It closes all waiting requests for that service, marks affected confirmed tickets as disrupted, releases their seats on all legs and runs the normal promotion pass on remaining coaches. Cancelled services remain in historical views and are excluded from offered capacity. A disrupted ticket remains eligible for an involuntary refund after the original departure.
+Run `coach_compare` from either build directory. The fixed seed 7719 generates 50 services, each with 12 seats, 8 sections and 55 single-rider requests. No refunds or queues are included. A long trip covers at least four sections. GCC and MSVC returned the same counts.
 
-Replacement search starts on the later of the original travel date and today, covers two calendar days and ranks viable journeys by distance from the original boarding time, arrival, then fare. All passengers travel between the same endpoints. The total fare difference is informational. Confirmation rechecks each leg, prefers seats together, marks the old order as rebooked and creates a linked confirmed order in one commit. No money is transferred.
+| Rule | Accepted / 2,750 | Long trips / 799 | Seat-sections / 4,800 |
+|---|---:|---:|---:|
+| First free seat number | 1,666 | 374 | 3,991 |
+| Smallest free run that fits | 1,668 | 372 | 4,003 |
+| Fewest residual pieces, then best fit | 1,668 | 372 | 4,003 |
 
-Schema 2 adds the cancellation flag, order states and the replacement reference. Schema 1 files and the bundled sample are read with safe defaults. New writes use schema 2. Older application versions do not support schema 2. Back up the data folder before switching versions.
+The latter two rules sold two additional tickets overall and accepted two fewer long trips. One synthetic workload cannot establish a universally better policy. A full-state copy and validation simplify rollback for a single local station. Larger deployments would require separate performance and concurrency testing.
 
-The PDF writer uses the native Qt paint engine and a temporary save file. It checks the order status and boarding time at export. Exported files are static and cannot be revoked after a cancellation. The local booking record is authoritative.
+## References and provenance
 
-## v5 access model
+The shared model builds on the [v6.0.1 desktop implementation](https://github.com/Radnooooo/CoachTicketDesk/tree/2ef9ce19515d6914851c75f1b13c2a95daed70cd). The retained QR renderer encodes only a local ticket reference using Version 1-L, the alphanumeric mode and mask zero.
 
-Accounts use the [Qt PBKDF2 implementation](https://doc.qt.io/qt-6/qpassworddigestor.html) with SHA-256, 600,000 iterations, 16 independent random salt bytes and a 32-byte result. See the [OWASP password storage guidance](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html). No passwords or account records are included in a station export. The application uses Qt Network only for local derivation and does not contact a server. A local OS user who can alter files remains trusted. The first manager must be provisioned by the device owner. Accounts are not deleted or recycled. Schema 3 records passenger ownership by immutable user ID. Older orders are staff-only and practice uses an isolated in-memory state. Manager-only commands check the role in the domain. The application is designed for a single local station process.
-
-## v6 local tickets
-
-Schema 4 stores traveller names, per-leg passes, hold deadlines and transaction history. Earlier grouped orders retain the lead name with guest labels for unnamed passengers and stable legacy ticket numbers. Past cash activity is never invented. A hold reserves the complete trip until the earlier of five civil minutes or first boarding. On expiry, release and standby promotion share a save. A crashed session can resume a still-current hold. Normal issue, refund, standby promotion and replacement create simulated ledger entries only. Adult fares use the full amount, student fares use 80% and child fares 50%. Rounding is half up per rider per coach in pence. There is no payment connection, real tender acceptance, remote notification or personal card field.
-
-Each active passenger/leg pair has a unique locally looked-up boarding code. The matrix renderer uses QR Version 1-L alphanumeric mode, a fixed mask (zero), the [version 1 block dimensions](https://www.thonky.com/qr-code-tutorial/error-correction-table), [format bits](https://www.thonky.com/qr-code-tutorial/format-version-tables) and [module placement](https://www.thonky.com/qr-code-tutorial/module-placement-matrix). No external QR library is shipped. A USB scanner configured for keyboard input can supply the same text as manual entry. The scanner must be used against the issuing local register. PDFs are static, with one page per traveller per remaining leg. The register checks cancellation, service, duplicate scans, prior legs and the local 60-minute boarding window before accepting a pass. Confirmed tickets with check-ins are protected from refunds and disruptions.
+Implementation references retained from the original project include the [Qt PBKDF2 API](https://doc.qt.io/qt-6/qpassworddigestor.html), [OWASP password storage guidance](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html), QR [block dimensions](https://www.thonky.com/qr-code-tutorial/error-correction-table), [format bits](https://www.thonky.com/qr-code-tutorial/format-version-tables) and [module placement](https://www.thonky.com/qr-code-tutorial/module-placement-matrix).
