@@ -1,3 +1,4 @@
+// Find direct and one-change journeys using segment availability at the passenger boarding stop.
 #include "desk.hpp"
 #include <algorithm>
 #include <map>
@@ -8,20 +9,43 @@ bool overlaps(const Leg& a, const Leg& b) {
     return a.shift == b.shift && a.from < b.to && b.from < a.to;
 }
 
-int booked(const State& state, int shiftId, int segment) {
-    int count = 0;
-    for (const auto& order : state.orders) {
-        if (!order.occupied()) continue;
-        for (const auto& l : order.trip)
-            if (l.shift == shiftId && l.from <= segment && l.to > segment)
-                count += order.party;
+namespace {
+// A hold blocks a seat but is not a sale. Adjacent journeys can reuse that
+// seat, so summing all tickets on a coach would overstate its busiest load.
+std::vector<SeatLoad> sections(const State& state,int shiftId) {
+    std::vector<SeatLoad> result(state.stops(shiftId).size()-1);
+    for(const auto& order:state.orders) {
+        if(!order.occupied())continue;
+        for(const auto& l:order.trip)if(l.shift==shiftId) {
+            const int people=order.activeCount();
+            for(int i=l.from;i<l.to;++i) {
+                auto& load=result.at(i);
+                load.occupied+=people;
+                if(order.status==Status::Confirmed)load.sold+=people;
+            }
+        }
     }
-    return count;
+    return result;
+}
+} // namespace
+SeatLoad peakLoad(const State& state,int shiftId) {
+    SeatLoad peak;
+    for(const auto& part:sections(state,shiftId)) {
+        peak.sold=std::max(peak.sold,part.sold);
+        peak.occupied=std::max(peak.occupied,part.occupied);
+    }
+    return peak;
+}
+int booked(const State& state,int shiftId,int segment) {
+    auto parts=sections(state,shiftId);
+    require(segment>=0 && segment<int(parts.size()),"Invalid route section.");
+    return parts[segment].sold;
 }
 
 std::string statusText(const Shift& s, Minute now) {
     if (s.cancelled) return "Cancelled";
-    return s.start <= now ? "This shift has departed" : "Scheduled";
+    if(s.expected()<=now)return "This shift has departed";
+    return s.delay?"Delayed +"+std::to_string(s.delay)+" min":"Scheduled";
 }
 
 std::vector<int> available(const State& state, const Leg& request, Strategy strategy) {
@@ -36,7 +60,9 @@ std::vector<int> available(const State& state, const Leg& request, Strategy stra
         if (!order.occupied()) continue;
         for (const auto& other : order.trip) {
             if (other.shift != request.shift) continue;
-            for (int seat : other.seats) {
+            for (size_t i=0;i<other.seats.size();++i) {
+                if(i<order.riders.size() && order.riders[i].refunded)continue;
+                const int seat=other.seats[i];
                 if (overlaps(other, request)) taken[seat] = true;
                 else if (other.to <= request.from) left[seat] = std::max(left[seat], other.to);
                 else right[seat] = std::min(right[seat], other.from);
@@ -70,7 +96,7 @@ Results search(const State& s, const Query& q, Minute now) {
         if (service.cancelled || service.capacity < q.party) continue;
         const auto& stops = s.stops(service.id);
         for (int i = 0; i + 1 < int(stops.size()); ++i) {
-            const auto time = service.start + stops[i].departure;
+            const auto time = service.expected() + stops[i].departure;
             if (time <= now || time < q.earliest) continue;
             for (int j = i + 1; j < int(stops.size()); ++j) {
                 const bool start = stops[i].station == q.from && time < q.until;

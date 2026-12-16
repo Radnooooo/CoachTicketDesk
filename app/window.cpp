@@ -1,3 +1,4 @@
+// Coordinate role-aware navigation, unsaved inputs and minute-boundary refreshes.
 #include "ui.hpp"
 #include <QMessageBox>
 #include <QScrollBar>
@@ -16,12 +17,16 @@ Window::Window(Desk& desk, std::function<Minute()> now, Storage* store, Accounts
     setCentralWidget(root);
     shell_ = row(root,0,0);
     scroll_ = new QScrollArea;
+    scroll_->setObjectName("pageScroll");
     scroll_->setWidgetResizable(true);
     scroll_->setFrameShape(QFrame::NoFrame);
     shell_->addWidget(scroll_,1);
     const auto today = dateOf(now_());
     shiftDay_ = today;
     reportDay_ = shiftDay_;gateDay_=today;historyDay_=today;
+    if(user().practice)for(const auto& s:data().shifts)if(s.number=="D01") {
+        gateShift_=s.id;gateDay_=dateOf(s.expected());
+    }
     desk_.expire(now_());
     const auto& names = data().stations;
     query_ = {names.size() > 0 ? names[0] : "", names.size() > 1 ? names[1] : "",
@@ -58,7 +63,7 @@ void Window::onDeparture(QWidget* scope, Minute when, Action expire) {
 }
 bool Window::allowed(Page to) const {
     switch(to) {
-    case Page::Search: case Page::Settings:return true;
+    case Page::Search: case Page::Settings: case Page::Shifts:return true;
     case Page::Seats:return !trip_.empty();
     case Page::Review:return selectedOrder_>0 && desk_.view(selectedOrder_).status==Status::Pending;
     case Page::Gate: case Page::History:return user().staff();
@@ -80,7 +85,7 @@ void Window::closeEvent(QCloseEvent* event) {
 }
 void Window::navigate(Page page) {
     if (!allowed(page) || !canLeave())return;
-    if(page==Page::Orders || page==Page::Standby) {
+    if(page==Page::Orders || page==Page::Standby || page==Page::Bookings || page==Page::Queue) {
         selectedOrder_=0;
         if(page!=page_) { orderFilter_.clear();unresolvedOnly_=false;orderStatus_=0;orderDay_=QDate();routeFilter_.clear(); }
     }
@@ -88,6 +93,7 @@ void Window::navigate(Page page) {
 }
 void Window::newSale() {
     passenger_.clear();trip_.clear();dirty_=false;
+    outwardLegs_=0;returnSearch_=false;returnDay_=QDate();
     query_.party=1;
     query_.earliest=at(dateOf(now_()));
     query_.until=query_.earliest+day;
@@ -99,14 +105,14 @@ void Window::nav() {
         for(auto* b:side_->findChildren<QPushButton*>()) {
             if(!b->property("destination").isValid())continue;
             const auto target=Page(b->property("destination").toInt());
-            const bool active=page_==target || (page_==Page::Seats && target==Page::Search);
+            const bool active=page_==target || ((page_==Page::Seats || page_==Page::Review) && target==Page::Search);
             b->setProperty("kind",active?"active":"nav");
             b->style()->unpolish(b); b->style()->polish(b); b->update();
         }
         return;
     }
     side_ = new QFrame;
-    side_->setFixedWidth(190);
+    side_->setMinimumWidth(196);
     side_->setObjectName("rail");
     auto* v=column(side_,12,3);
     v->setContentsMargins(12,14,12,8);
@@ -116,7 +122,7 @@ void Window::nav() {
     logo->setPixmap(icon("bus","#90ead1").pixmap(34,34));
     brand->addWidget(logo);brand->addWidget(label("Coach","brand"));brand->addStretch();
     v->addLayout(brand);
-    auto* descriptor=label(user().practice?"PRACTICE   /   OFFLINE":"LOCAL   /   OFFLINE","section");
+    auto* descriptor=label(user().practice?"PRACTICE  /  OFFLINE":"LOCAL   /   OFFLINE","section");
     descriptor->setIndent(8);v->addWidget(descriptor);v->addSpacing(6);
     auto section=[&](QString name){
         v->addSpacing(11);
@@ -132,6 +138,7 @@ void Window::nav() {
     section(user().staff()?"TICKET DESK":"TRAVEL");
     link(Page::Today,"dash","Today","navToday");
     link(Page::Search,"search",user().staff()?"Sell tickets":"Find a journey","navSearch");
+    if(!user().manager())link(Page::Shifts,"bus","Timetable","navShifts");
     link(Page::Bookings,"ticket","My tickets","navBookings");
     link(Page::Queue,"clock","Waiting list","navQueue");
     link(Page::Orders,"ticket","Bookings","navOrders");
@@ -154,7 +161,13 @@ void Window::nav() {
     auto* leave=button(user().practice?"  Exit practice":"  Sign out","nav","signOut");
     leave->setIcon(icon("logout","#b9dfd9"));v->addWidget(leave);
     connect(leave,&QPushButton::clicked,this,[this]{ signedOut_=true; close(); });
-    shell_->insertWidget(0,side_);
+    // The sign-out button remains reachable on smaller or scaled displays.
+    auto* rail=new QScrollArea;
+    rail->setWidgetResizable(true);
+    rail->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    rail->setFixedWidth(210);
+    rail->setWidget(side_);
+    shell_->insertWidget(0,rail);
 }
 void Window::showPage(Page page, const QString& message) {
     require(allowed(page),"This workspace is unavailable for your role.");
@@ -172,7 +185,6 @@ void Window::showPage(Page page, const QString& message) {
     }
     if (!message.isEmpty()) {
         auto* l = label(message,"success");
-        notice_=l;
         QTimer::singleShot(6500,l,[l]{ l->hide(); });
         l->setWordWrap(true);
         body_->addWidget(l);
@@ -196,6 +208,17 @@ void Window::showPage(Page page, const QString& message) {
     scroll_->setWidget(canvas);
     scroll_->verticalScrollBar()->setValue(restore);
     if(restore)QTimer::singleShot(0,canvas,[this,restore]{scroll_->verticalScrollBar()->setValue(restore);});
+}
+QWidget* Window::steps(int current) {
+    auto* host=new QWidget;
+    auto* line=row(host,0,5);
+    const QStringList labels{"Journey","Seats","Review","Tickets"};
+    for(int i=1;i<=4;++i) {
+        auto* step=tag((i<current?QString("✓"):QString::number(i))+"  "+labels[i-1],
+                       i==current?"currentStep":i<current?"mint":"slate");
+        line->addWidget(step);
+    }
+    return host;
 }
 void Window::header(const QString& title, const QString& subtitle) {
     auto* h = row();

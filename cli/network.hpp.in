@@ -1,0 +1,5 @@
+#pragma once
+// Embed the same relative-date fixture used by Qt resources.
+namespace coach::console {
+inline constexpr char network[]=R"coach(@COACH_SAMPLE_JSON@)coach";
+}

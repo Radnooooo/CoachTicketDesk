@@ -1,3 +1,4 @@
+// Choose a complete group of seats across four-seat rows, respecting the aisle.
 #include "desk.hpp"
 #include <algorithm>
 #include <array>

@@ -1,3 +1,4 @@
+// Scalable, local Qt painter artwork shared by navigation and itinerary cards.
 #include "ui.hpp"
 #include <QPainter>
 #include <QPainterPath>

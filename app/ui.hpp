@@ -1,3 +1,4 @@
+// Qt presentation layer. The window owns navigation state while Desk owns bookings.
 #pragma once
 #include "accounts.hpp"
 #include <QPointer>
@@ -32,6 +33,7 @@ QVBoxLayout* column(QWidget* parent, int inset = 0, int gap = 10);
 QHBoxLayout* row(QWidget* parent = nullptr, int inset = 0, int gap = 10);
 QWidget* field(const QString& caption, QWidget* input);
 QComboBox* combo(const QStringList& options, const QString& value = {});
+QDateEdit* dateEdit(QDate value);
 QSpinBox* spin(int low, int high, int value);
 QIcon icon(const QString& type, const QString& color = "#224e4c");
 QWidget* landscape();
@@ -88,6 +90,7 @@ private:
     bool scanError_=false;
     bool historyAll_=false;
     void settings();
+    void restoreDialog();
     QWidget* bookingDetail(int id);
     void newSale();
     int selectedOrder_=0, orderStatus_=0;
@@ -96,7 +99,6 @@ private:
     bool allShiftDays_=false;
     std::vector<std::pair<std::string,std::string>> recent_;
     Page returnPage_=Page::Today;
-    QPointer<QLabel> notice_;
     QTimer clock_;
     Page page_ = Page::Search;
     QVBoxLayout* body_ = nullptr;
@@ -105,8 +107,17 @@ private:
     QHBoxLayout* shell_ = nullptr;
     Query query_;
     Trip trip_;
+    // The seat editor flattens both directions, splitting at this index on save.
+    int outwardLegs_=0;
+    bool returnSearch_=false;
+    QDate returnDay_;
+    void chooseReturn(Trip outbound);
+    QWidget* steps(int current);
     bool standby_ = false;
+    bool justIssued_=false;
     QString passenger_;
+    std::vector<Rider> editing_;
+    int serviceField_ = 0;
     Preference preference_ = Preference::Together;
     Strategy strategy_ = Strategy::LowFragmentation;
     QDate shiftDay_, reportDay_;
@@ -123,9 +134,13 @@ private:
     QWidget* itinerary(const Trip& trip, bool withSeats);
     void orders(bool queue, bool admin);
     void dashboard();
+    void periodDialog();
     void replan(int id);
+    void refundDialog(int id);
     void saveTicket(int id);
     void cancelService(int id);
+    void delayService(int id);
+    void replaceConnection(int id);
     void manageStations();
     void manageRoutes();
     void shifts();

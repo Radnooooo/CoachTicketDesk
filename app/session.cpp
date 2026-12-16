@@ -1,4 +1,8 @@
+// Keep account administration and practice sessions separate from passenger sales.
 #include "ui.hpp"
+#include <QCheckBox>
+#include <algorithm>
+#include <QHeaderView>
 #include <QApplication>
 #include <QFileDialog>
 #include <QSaveFile>
@@ -144,7 +148,9 @@ void Window::settings() {
         });
     });
     const auto users=accounts_->list(user());
-    auto* list=table({"Username","Workspace","Access","Action"},int(users.size()),0);
+    auto* list=table({"Username","Workspace","Access","Status","Passphrase"},int(users.size()),0);
+    list->horizontalHeader()->setSectionResizeMode(4,QHeaderView::Fixed);
+    list->setColumnWidth(4,142);
     list->setMinimumHeight(210);body_->addWidget(list);
     int i=0;
     for(const auto& entry:users) {
@@ -157,14 +163,37 @@ void Window::settings() {
                 });
             });
             list->setCellWidget(i,3,toggle);
+            auto* reset=button("Reset","compact","reset_"+entry.name);
+            list->setCellWidget(i,4,reset);
+            connect(reset,&QPushButton::clicked,this,[this,entry]{
+                auto* key=passwordBox("resetPass");
+                auto* again=passwordBox("resetRepeat");
+                auto* consent=new QCheckBox("Invalidate the current passphrase for "+entry.name);
+                consent->setObjectName("resetConsent");
+                formDialog(this,"Reset passphrase","Reset",[&](QVBoxLayout* v){
+                    v->addWidget(field("New passphrase · at least 10 characters",key));
+                    v->addWidget(field("Repeat passphrase",again));v->addWidget(consent);
+                },[&]{
+                    require(consent->isChecked() && key->text()==again->text(),"Match the two entries and confirm the reset.");
+                    accounts_->reset(user(),entry.name,key->text());
+                    showPage(Page::Settings,"Passphrase replaced. Existing access settings were kept.");
+                });
+            });
         }
         ++i;
+    }
+    const auto events=accounts_->resetHistory(user());
+    if(!events.isEmpty()) {
+        auto* latest=label("Last reset    "+events.front(),"muted");
+        latest->setToolTip(events.mid(0,10).join("\n"));latest->setWordWrap(true);body_->addWidget(latest);
     }
     if (!store_) return;
     auto* storage=panel();auto* s=column(storage,18);
     auto* h=row();h->addWidget(label("Station data","heading"));h->addStretch();
     auto* backup=button("Save backup","secondary","backup");
-    h->addWidget(backup);s->addLayout(h);
+    auto* restore=button("Restore backup","secondary","restore");
+    h->addWidget(backup);h->addWidget(restore);s->addLayout(h);
+    connect(restore,&QPushButton::clicked,this,[this]{restoreDialog();});
     auto* path=label(store_->path(),"muted");path->setWordWrap(true);path->setTextInteractionFlags(Qt::TextSelectableByMouse);
     s->addWidget(path);body_->addWidget(storage);
     connect(backup,&QPushButton::clicked,this,[this]{
@@ -179,6 +208,54 @@ void Window::settings() {
             require(file.open(QIODevice::WriteOnly) && file.write(bytes)==bytes.size() && file.commit(),"Unable to write a backup.");
             showPage(Page::Settings,"Station records backed up. Accounts are separate.");
         } catch(const Error& e){ notifyError(e); }
+    });
+}
+void Window::restoreDialog() {
+    auto* path=new QLineEdit;
+    path->setObjectName("restoreFile");path->setMinimumWidth(365);path->setPlaceholderText("Station JSON file");
+    auto* browse=button("Browse","secondary","pickBackup");
+    auto* preview=button("Check backup","secondary","checkBackup");
+    auto* summary=label("Choose a backup from this station.","muted");
+    summary->setObjectName("restorePreview");summary->setWordWrap(true);summary->setMaximumWidth(475);
+    auto* consent=new QCheckBox("Replace station records and keep the previous snapshot");
+    consent->setObjectName("restoreConsent");consent->setEnabled(false);
+    std::optional<State> candidate;
+    formDialog(this,"Restore station records","Restore",[&](QVBoxLayout* v){
+        auto* files=row();files->addWidget(path);files->addWidget(browse);v->addLayout(files);
+        v->addWidget(preview);v->addWidget(summary);
+        auto* warning=label("Tickets issued after the backup may become invalid. Accounts and passphrases will stay unchanged.","callout");
+        warning->setWordWrap(true);warning->setMaximumWidth(478);v->addWidget(warning);v->addWidget(consent);
+        connect(browse,&QPushButton::clicked,path,[&]{
+            const auto file=QFileDialog::getOpenFileName(this,"Select backup",{},"Station backup (*.json)");
+            if(!file.isEmpty())path->setText(file);
+        });
+        connect(path,&QLineEdit::textChanged,path,[&]{
+            candidate.reset();consent->setChecked(false);consent->setEnabled(false);summary->setText("Check the selected file.");
+        });
+        connect(preview,&QPushButton::clicked,path,[&]{
+            consent->setChecked(false);consent->setEnabled(false);candidate.reset();
+            try {
+                auto data=store_->inspectBackup(path->text().trimmed());
+                const auto profiles=accounts_->list(user());
+                for(const auto& o:data.orders)if(!o.owner.empty()) {
+                    require(std::any_of(profiles.begin(),profiles.end(),[&](const auto& p){
+                        return p.role==Role::Passenger && p.name==qs(o.owner);
+                    }),"A passenger account is missing on this desk.");
+                }
+                summary->setText(QString("%1 stations   ·   %2 services   ·   %3 bookings").arg(data.stations.size())
+                                 .arg(data.shifts.size()).arg(data.orders.size()));
+                candidate=std::move(data);consent->setEnabled(true);
+            }catch(const std::exception& e){summary->setText(QString::fromUtf8(e.what()));}
+        });
+    },[&]{
+        require(candidate.has_value() && consent->isChecked(),"Check the file and confirm the replacement.");
+        // Commit the exact bytes reviewed, even if the external file changed meanwhile.
+        desk_.restore(*candidate,now_());
+        selectedOrder_=reportShift_=gateShift_=0;
+        query_.from=data().stations.empty()?"":data().stations[0];
+        query_.to=data().stations.size()>1?data().stations[1]:"";
+        trip_.clear();recent_.clear();scanResult_.clear();editing_.clear();
+        showPage(Page::Settings,"Station data restored. The previous records are in previous.json.");
     });
 }
 } // namespace ui
