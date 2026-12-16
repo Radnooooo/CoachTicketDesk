@@ -119,7 +119,7 @@ void Window::dashboard() {
                 reportShift_ = s.id; showPage(Page::Dashboard);
             });
             line->addWidget(choose);
-            line->addWidget(label(timeText(s.start),"muted"));
+            line->addWidget(label(timeText(s.expected()),"muted"));
             line->addWidget(bar(load.peak,s.capacity),1);
             auto* ratio = label(QString("%1 / %2").arg(load.peak).arg(s.capacity),"caption");
             ratio->setMinimumWidth(49); ratio->setAlignment(Qt::AlignRight|Qt::AlignVCenter);
@@ -155,7 +155,7 @@ void Window::dashboard() {
             selected->waiting>0 ? "amber" : "mint");
         insight->setWordWrap(true);
         segments->addWidget(insight);
-        if (service.start>now_() && service.capacity<maxSeats) {
+        if (service.expected()>now_() && service.capacity<maxSeats) {
             segments->addWidget(label("Capacity preview","strong"));
             auto* controls = row();
             auto* capacity = spin(service.capacity+1,maxSeats,service.capacity+4);

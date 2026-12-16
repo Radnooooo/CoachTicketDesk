@@ -39,14 +39,15 @@ std::string protectCsv(std::string value) {
 }
 std::string shiftsCsv(const State& s) {
     std::ostringstream csv;
-    csv<<"id,date,number,departure,origin,terminal,journey_minutes,capacity,booked_peak,cancelled\n";
+    csv<<"id,date,number,departure,origin,terminal,journey_minutes,capacity,booked_peak,cancelled,delay_minutes,expected_date,expected_time\n";
     for(const auto& v:s.shifts) {
         const auto& stops=s.stops(v.id);
         int peak=0;
         for(int i=0;i+1<int(stops.size());++i)peak=std::max(peak,booked(s,v.id,i));
         csv<<v.id<<','<<dateStamp(v.start)<<','<<protectCsv(v.number)<<','<<timeStamp(v.start)<<','
            <<protectCsv(stops.front().station)<<','<<protectCsv(stops.back().station)<<','
-           <<stops.back().arrival<<','<<v.capacity<<','<<peak<<','<<(v.cancelled?"yes":"no")<<'\n';
+           <<stops.back().arrival<<','<<v.capacity<<','<<peak<<','<<(v.cancelled?"yes":"no")<<','<<v.delay
+           <<','<<dateStamp(v.expected())<<','<<timeStamp(v.expected())<<'\n';
     }
     return csv.str();
 }

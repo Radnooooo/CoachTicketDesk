@@ -22,7 +22,8 @@ int booked(const State& state, int shiftId, int segment) {
 
 std::string statusText(const Shift& s, Minute now) {
     if (s.cancelled) return "Cancelled";
-    return s.start <= now ? "This shift has departed" : "Scheduled";
+    if(s.expected()<=now)return "This shift has departed";
+    return s.delay?"Delayed +"+std::to_string(s.delay)+" min":"Scheduled";
 }
 
 std::vector<int> available(const State& state, const Leg& request, Strategy strategy) {
@@ -73,7 +74,7 @@ Results search(const State& s, const Query& q, Minute now) {
         if (service.cancelled || service.capacity < q.party) continue;
         const auto& stops = s.stops(service.id);
         for (int i = 0; i + 1 < int(stops.size()); ++i) {
-            const auto time = service.start + stops[i].departure;
+            const auto time = service.expected() + stops[i].departure;
             if (time <= now || time < q.earliest) continue;
             for (int j = i + 1; j < int(stops.size()); ++j) {
                 const bool start = stops[i].station == q.from && time < q.until;

@@ -142,6 +142,44 @@ int main() {
         a=pair.holdReturn(trip,back,group,now+12);b=pair.view(a).partner;
         pair.cancel(5,now+13);
         require(!pair.view(a).occupied() && !pair.view(b).occupied(),"Cancelled return releases both holds");
+        // TC-10: T14 arrives at 11:00, N25 leaves at 11:35, plus a later rescue service.
+        const auto date=civilDate(2030,1,7);
+        State network{{"Edinburgh","Dundee","Aberdeen"},
+            {{"TAY",{{"Edinburgh",0,0,0},{"Dundee",100,100,850}}},
+             {"NORTH",{{"Dundee",0,0,0},{"Aberdeen",94,94,950}}}},
+            {{1,"T14","TAY",date+560,4},{2,"N25","NORTH",date+695,4},{3,"N26","NORTH",date+730,4}},{}};
+        Desk delayed(network,[&](const State&){require(!fail,"Cannot save");},{Role::Manager,"mgr"});
+        const Trip direct{{1,0,1,{}},{2,0,1,{}}};
+        const auto ticket=delayed.buy(direct,2,"Cameron",date);
+        const auto pending=delayed.hold(direct,{{"Em"}},date+1);
+        denied([&]{delayed.delay(1,721,date+2);});
+        denied([&]{desk.delay(2,30,now+1);});
+        auto beforeDelay=snapshot(delayed.data());
+        fail=true;denied([&]{delayed.delay(1,25,date+2);});fail=false;
+        require(snapshot(delayed.data())==beforeDelay,"Failed delay rolls back");
+        require(delayed.delay(1,25,date+2)==std::vector<int>{ticket} &&
+                delayed.view(pending).status==Status::Voided && atRisk(delayed.data(),delayed.view(ticket)) &&
+                delayed.data().depart(direct[1])-delayed.data().arrive(direct[0])==10,"TC-10: 35 -> 10 minutes");
+        auto late=parseSnapshot(snapshot(delayed.data()));
+        denied([&]{delayed.buy(direct,1,"Too late",date+3);});
+        Desk refund(late,[](const State&){},{Role::Manager,"mgr"});
+        refund.refund(ticket,date+3);
+        require(ledger(refund.data())==0,"Unused delay refund in full");
+        delayed.delay(1,15,date+4);
+        require(!atRisk(delayed.data(),delayed.view(ticket)),"20 minutes is a valid connection");
+        delayed.delay(1,25,date+5);
+        auto oldPass=delayed.view(ticket).passes[0].code;
+        delayed.checkIn(1,oldPass,date+540);
+        auto choices=connections(delayed.data(),ticket,date+590);
+        require(choices.size()==1 && choices[0][1].shift==3,"Offer valid second leg only");
+        const auto rescued=delayed.rebook(ticket,choices.front(),date+590);
+        require(delayed.view(rescued).passes[0].checked==date+540 && booked(delayed.data(),1,0)==2 &&
+                booked(delayed.data(),2,0)==0 && booked(delayed.data(),3,0)==2 && ledger(delayed.data())==3600,
+                "Retain prior boarding, free only the second leg");
+        denied([&]{delayed.checkIn(1,oldPass,date+550);});
+        delayed.checkIn(3,delayed.view(rescued).passes[2].code,date+700);
+        require(parseSnapshot(snapshot(delayed.data())).order(rescued).passes[2].checked==date+700,
+                "Complete the recovered connection");
         std::cout<<"PASS  TC-06..09 mixed fares, partial refund, standby, exchange, undo, rollback and ledger\n";
     }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
 }

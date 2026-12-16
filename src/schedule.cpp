@@ -36,7 +36,7 @@ void Desk::scheduleMany(const std::vector<Shift>& batch,Minute now) {
     State next=state_;
     int id=next.shifts.empty()?0:next.shifts.back().id;
     for(auto service:batch) {
-        require(!service.id && !service.cancelled,"Use a new service for each date.");
+        require(!service.id && !service.cancelled && !service.delay,"Use a new service for each date.");
         service.id=++id;
         next.shifts.push_back(service);
     }

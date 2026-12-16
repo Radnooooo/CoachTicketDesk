@@ -18,7 +18,7 @@ int statusIndex(const std::string& value) {
 State parseSnapshot(const std::string& bytes,Minute offset) {
     const auto root=Json::parse(bytes);
     const int schema=root["schema"].number();
-    require(schema>=1 && schema<=6,"Unsupported ticket file version.");
+    require(schema>=1 && schema<=7,"Unsupported ticket file version.");
     State state;
     for (const auto& item : root["stations"].items()) state.stations.push_back(item.text());
     for (const auto& item : root["routes"].items()) {
@@ -34,7 +34,7 @@ State parseSnapshot(const std::string& bytes,Minute offset) {
     for (const auto& item : root["shifts"].items()) {
         const auto& v=item;
         state.shifts.push_back({v["id"].number(),v["number"].text(),v["route"].text(),
-                                v["start"].number()+offset,v["capacity"].number(),schema>=2 && v["cancelled"].flag()});
+                                v["start"].number()+offset,v["capacity"].number(),schema>=2 && v["cancelled"].flag(),schema>=7?v["delay"].number():0});
     }
     for (const auto& item : root["orders"].items()) {
         const auto& v=item;
@@ -46,6 +46,7 @@ State parseSnapshot(const std::string& bytes,Minute offset) {
         for (const auto& part : v["trip"].items()) {
             const auto& l=part;
             Leg leg{l["shift"].number(),l["from"].number(),l["to"].number(),{}};
+            if(schema>=7)leg.bookedDelay=l["bookedDelay"].number();
             for (const auto& seat : l["seats"].items()) leg.seats.push_back(seat.number());
             o.trip.push_back(leg);
         }
@@ -83,13 +84,13 @@ std::string snapshot(const State& s) {
     }
     for (const auto& v : s.shifts)
         shifts.push_back(Json::Object{{"id",v.id},{"number",v.number},{"route",v.route},
-                             {"start",int(v.start)},{"capacity",v.capacity},{"cancelled",v.cancelled}});
+                             {"start",int(v.start)},{"capacity",v.capacity},{"cancelled",v.cancelled},{"delay",v.delay}});
     for (const auto& o : s.orders) {
         Json::List trip;
         for (const auto& l : o.trip) {
             Json::List seats;
             for (int seat : l.seats) seats.push_back(seat);
-            trip.push_back(Json::Object{{"shift",l.shift},{"from",l.from},{"to",l.to},{"seats",seats}});
+            trip.push_back(Json::Object{{"shift",l.shift},{"from",l.from},{"to",l.to},{"seats",seats},{"bookedDelay",l.bookedDelay}});
         }
         Json::List people,passes;
         for(const auto& r:o.riders)people.push_back(Json::Object{{"name",r.name},{"type",int(r.type)},{"refunded",r.refunded}});
@@ -99,7 +100,7 @@ std::string snapshot(const State& s) {
     }
     for(const auto& e:s.log)history.push_back(Json::Object{{"when",int(e.when)},{"actor",e.actor},{"kind",int(e.kind)},
         {"order",e.order},{"service",e.service},{"amount",e.amount},{"method",int(e.method)},{"note",e.note},{"rider",e.rider}});
-    return Json(Json::Object{{"schema",6},{"history",history},{"stations",stations},{"routes",routes},
+    return Json(Json::Object{{"schema",7},{"history",history},{"stations",stations},{"routes",routes},
                                 {"shifts",shifts},{"orders",orders}}).dump()+"\n";
 }
 

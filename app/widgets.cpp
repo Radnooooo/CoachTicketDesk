@@ -204,7 +204,7 @@ QString theme() {
     #gateResult { background:#e6eff6; color:#274a68; padding:12px; border-radius:8px; }
     #gateResult[state="ok"] {background:#def3eb; color:#075349;}
     #gateResult[state="error"] {background:#fce9e4;color:#943d2a;}
-    #separation, #callout { background:#fff3dd; color:#814907; padding:9px; border-radius:6px; }
+    #separation, #callout, #riskBanner { background:#fff3dd; color:#814907; padding:9px; border-radius:6px; }
     #rule { background:#dce7e6; }
     QPushButton[kind="link"] { background:transparent; border:0; color:#087868; padding:0 6px; }
     QPushButton[kind="link"]:hover { background:#e3f4ee; }

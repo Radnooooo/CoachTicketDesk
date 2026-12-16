@@ -49,8 +49,8 @@ const Order& State::order(int id) const {
     return *it;
 }
 const std::vector<Stop>& State::stops(int id) const { return route(shift(id).route).stops; }
-Minute State::depart(const Leg& l) const { return shift(l.shift).start + stops(l.shift).at(l.from).departure; }
-Minute State::arrive(const Leg& l) const { return shift(l.shift).start + stops(l.shift).at(l.to).arrival; }
+Minute State::depart(const Leg& l) const { return shift(l.shift).expected() + stops(l.shift).at(l.from).departure; }
+Minute State::arrive(const Leg& l) const { return shift(l.shift).expected() + stops(l.shift).at(l.to).arrival; }
 int State::fare(const Trip& trip) const {
     int total = 0;
     for (const auto& leg : trip) {
@@ -60,7 +60,10 @@ int State::fare(const Trip& trip) const {
     return total;
 }
 
-static void validateTrip(const State& s, const Trip& trip, Minute now, int party, bool historical) {
+static void validateTrip(const State& s, const Trip& trip, Minute now, int party, bool historical,bool recorded=true) {
+    // A late coach must not retroactively invalidate the sale or make the
+    // complete data file unreadable. New commands always use the live clock.
+    auto drift=[&](const Leg& l){return recorded?l.bookedDelay-s.shift(l.shift).delay:0;};
     require(party >= 1 && party <= maxParty, "Choose between 1 and 8 passengers.");
     require(trip.size() == 1 || trip.size() == 2, "Choose a direct journey or one change.");
     for (const auto& leg : trip) {
@@ -68,7 +71,8 @@ static void validateTrip(const State& s, const Trip& trip, Minute now, int party
         require(leg.from >= 0 && leg.to > leg.from && leg.to < int(line.size()),
                 "Choose two stops in travel order.");
         require(historical || !s.shift(leg.shift).cancelled, "This service was cancelled.");
-        require(s.depart(leg) > now, "This shift has departed");
+        require(leg.bookedDelay>=0 && leg.bookedDelay<=720,"Invalid original departure.");
+        require(s.depart(leg)+drift(leg) > now, "This shift has departed");
         require(s.shift(leg.shift).capacity >= party, "The group exceeds coach capacity.");
     }
     const auto& a = trip.front();
@@ -76,7 +80,7 @@ static void validateTrip(const State& s, const Trip& trip, Minute now, int party
     require(s.stops(a.shift)[a.from].station != s.stops(b.shift)[b.to].station,
             "Choose a different destination.");
     if (trip.size() == 2) {
-        const auto gap = s.depart(b) - s.arrive(a);
+        const auto gap = s.depart(b)+drift(b)-s.arrive(a)-drift(a);
         require(a.shift != b.shift && s.stops(a.shift)[a.to].station == s.stops(b.shift)[b.from].station,
                 "The services must connect at the same station.");
         require(gap >= minChange && gap <= maxChange, "Allow 20 to 180 minutes for a change.");
@@ -84,7 +88,7 @@ static void validateTrip(const State& s, const Trip& trip, Minute now, int party
 }
 
 void checkTrip(const State& s, const Trip& trip, Minute now, int party) {
-    validateTrip(s,trip,now,party,false);
+    validateTrip(s,trip,now,party,false,false);
 }
 
 void State::validate() const {
@@ -119,6 +123,7 @@ void State::validate() const {
         require(service.id > lastId && service.id <= 100000000, "Invalid or duplicate service ID.");
         lastId = service.id;
         require(validCode(service.number), "Use 1–12 uppercase letters, numbers or hyphens for the service.");
+        require(service.delay>=0 && service.delay<=720,"Choose a delay from 0 to 720 minutes.");
         require(service.start > 0 && service.start < 100000000, "Invalid departure date.");
         require(timetable.emplace(service.number, service.start / day).second,
                 "This service number already runs on this date.");

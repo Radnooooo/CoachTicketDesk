@@ -107,14 +107,17 @@ void validateSales(const State& s) {
                     keys.insert(p.code).second,"Invalid or duplicate ticket number.");
             if(!p.checked)continue;
             auto depart=s.depart(o.trip.at(i/size_t(o.party)));
-            require(o.status==Status::Confirmed && p.checked>=o.created && p.checked>=depart-60 && p.checked<depart,
+            const int delay=s.shift(o.trip.at(i/size_t(o.party)).shift).delay;
+            // An already scanned first leg can be retained when replacing a missed connection.
+            require((o.status==Status::Confirmed || o.status==Status::Rebooked) &&
+                    p.checked>=o.created && p.checked>=depart-delay-60 && p.checked<depart,
                     "Invalid check-in record.");
             if(i>=size_t(o.party))require(o.passes.at(i-o.party).checked!=0,"Missing first boarding.");
         }
     }
     for(const auto& e:s.log) {
         require(e.when>0 && e.when<100000000 && !e.actor.empty() && e.actor.size()<=96 &&
-            e.kind>=Activity::Hold && e.kind<=Activity::UndoCheckIn && e.method>=Method::None && e.method<=Method::Standby &&
+            e.kind>=Activity::Hold && e.kind<=Activity::Delay && e.method>=Method::None && e.method<=Method::Standby &&
             e.amount>=-16000000 && e.amount<=16000000 && e.note.size()<=256, "Invalid desk history.");
         if(e.order)s.order(e.order);
         if(e.service)s.shift(e.service);
@@ -187,6 +190,7 @@ Scan Desk::checkIn(int service,const std::string& pass,Minute now) {
     require(leg.shift==service,"Wrong service or date. Check the selected departure.");
     const auto index=found.leg*order.party+found.rider;
     require(!order.passes.at(index).checked,"Already checked in. Do not board twice.");
+    require(!found.leg || !atRisk(state_,order),"Connection at risk. Choose another coach before boarding.");
     require(!found.leg || order.passes.at(found.rider).checked,"First coach not checked in.");
     require(!found.leg || state_.arrive(order.trip.front())<=now,"First coach has not arrived yet.");
     require(state_.depart(leg)>now,"This shift has departed");

@@ -19,11 +19,13 @@ QWidget* Window::bookingDetail(int id) {
     const bool future=start>now_();
     const bool confirmed=o.status==Status::Confirmed;
     const bool disrupted=o.status==Status::Disrupted;
+    const bool risk=atRisk(data(),o);
+    const bool clash=confirmed && !fitsPartner(data(),o,o.trip);
     auto* card=panel();card->setObjectName("orderCard");
     auto* v=column(card,16,10);
     auto* top=row();
     top->addWidget(label(ref(id),"strong"));
-    auto* status=tag(ticketState(data(),o,now_()),disrupted || queue?"amber":confirmed?"mint":"slate");
+    auto* status=tag(ticketState(data(),o,now_()),disrupted || queue || risk || clash?"amber":confirmed?"mint":"slate");
     top->addWidget(status);
     top->addStretch();
     auto* trail=button("History","link","receipt");
@@ -37,6 +39,23 @@ QWidget* Window::bookingDetail(int id) {
     auto* info=label(dateText(start)+"    "+timeText(start)+" → "+timeText(data().arrive(o.trip.back()))+
                      "    ·    "+codes.join(" + "),"caption");
     info->setWordWrap(true);v->addWidget(info);
+    if(risk || clash) {
+        const auto gap=risk?data().depart(o.trip.back())-data().arrive(o.trip.front()):0;
+        auto text=clash?QString("The outward journey now overlaps the return. Change one direction."):
+                        QString("Transfer at %1    ·    %2 min available, 20 min required.")
+                          .arg(qs(data().stops(leg.shift).at(leg.to).station)).arg(std::max<Minute>(0,gap));
+        const auto options=risk?connections(data(),id,now_()):std::vector<Trip>{};
+        if(risk && options.empty())text+=" No later connection fits.";
+        if(future && !o.scanned())text+=" Change or refund before departure.";
+        auto* warning=label(text,"callout");warning->setObjectName("riskBanner");warning->setWordWrap(true);
+        v->addWidget(warning);
+        if(!options.empty()) {
+            auto* reroute=button("Keep first coach & replace connection","secondary","replaceConnection");
+            reroute->setText("Replace second coach   →");
+            connect(reroute,&QPushButton::clicked,this,[=]{replaceConnection(id);});
+            v->addWidget(reroute);
+        }
+    }
     if(o.partner) {
         const auto& other=desk_.view(o.partner);
         auto* open=button((o.inbound?"Outward   ":"Return   ")+ref(other.id)+"    ·    "+
@@ -230,7 +249,7 @@ public:
         if (role==Qt::DisplayRole)return r.at(idx.column());
         if (role==Qt::ToolTipRole)return Qt::convertFromPlainText(r.join("   "));
         if (role==Qt::ForegroundRole && idx.column()==3)
-            return QColor(r.at(3)=="Confirmed"?"#087868":r.at(3)=="Disrupted"?"#b34025":"#586f73");
+            return QColor(r.at(3)=="Confirmed"?"#087868":(r.at(3)=="Disrupted" || r.at(3).contains("risk"))?"#b34025":"#586f73");
         return {};
     }
     QVariant headerData(int i,Qt::Orientation side,int role) const override {
@@ -249,7 +268,7 @@ void Window::orders(bool queue,bool staff) {
     auto* code=new QLineEdit(routeFilter_);code->setMaxLength(12);code->setMaximumWidth(109);code->setObjectName("orderService");
     code->setPlaceholderText("Service");code->setAccessibleName("Service");
     auto* display=combo(queue?QStringList{"All requests","Waiting","Expired","Withdrawn","Closed"}:
-                       QStringList{"All statuses","Confirmed","On hold","Released","Disrupted","Rebooked","Refunded","Checked in","Boarding","In transit","No-show","Missed","Completed","Partial trip"});
+                       QStringList{"All statuses","Confirmed","On hold","Released","Disrupted","Rebooked","Refunded","Checked in","Boarding","In transit","No-show","Missed","Completed","Partial trip","Connection at risk","Return at risk"});
     display->setCurrentIndex(orderStatus_<display->count()?orderStatus_:0);
     display->setObjectName("orderState");display->setMinimumWidth(125);display->setAccessibleName("Status");
     auto* date=dateEdit(orderDay_.isValid()?orderDay_:QDate(1900,1,1));
@@ -263,7 +282,7 @@ void Window::orders(bool queue,bool staff) {
     body_->addLayout(searchBar);
     auto* summary=row();
     auto* count=label("","caption");summary->addWidget(count);summary->addStretch();
-    auto* affected=new QCheckBox("Needs rebooking");
+    auto* affected=new QCheckBox("Needs attention");
     affected->setObjectName("affectedOnly");affected->setChecked(unresolvedOnly_);
     if(!queue) summary->addWidget(affected); else {affected->setParent(count);affected->hide();}
     body_->addLayout(summary);
@@ -287,7 +306,8 @@ void Window::orders(bool queue,bool staff) {
     for(const auto& o:data().orders) {
         if(!desk_.visible(o))continue;
         if(queue!=(o.status==Status::Waiting || o.status==Status::Closed || o.status==Status::Withdrawn))continue;
-        if(!queue && unresolvedOnly_ && o.status!=Status::Disrupted)continue;
+        if(!queue && unresolvedOnly_ && o.status!=Status::Disrupted &&
+           !(o.status==Status::Confirmed && (atRisk(data(),o) || !fitsPartner(data(),o,o.trip))))continue;
         const auto matches=[&](const QString& text){return text.contains(orderFilter_,Qt::CaseInsensitive);};
         if(!matches(ref(o.id)) && !std::any_of(o.riders.begin(),o.riders.end(),[&](const Rider& r){return matches(qs(r.name));}) &&
            !std::any_of(o.passes.begin(),o.passes.end(),[&](const Pass& pass){return matches(qs(pass.code));}))continue;

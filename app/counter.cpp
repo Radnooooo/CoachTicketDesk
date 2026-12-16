@@ -19,9 +19,9 @@ void Window::today() {
 
     std::vector<const Shift*> departures;
     int todayCount=0, reserved=0, needs=0, waiting=0;
-    for(const auto& shift:data().shifts) if(!shift.cancelled && shift.start>now) {
+    for(const auto& shift:data().shifts) if(!shift.cancelled && shift.expected()>now) {
         departures.push_back(&shift);
-        if(shift.start<dayStart+day)++todayCount;
+        if(shift.expected()<dayStart+day)++todayCount;
     }
     for(const auto& o:data().orders) {
         if(o.status==Status::Disrupted)++needs;
@@ -29,7 +29,7 @@ void Window::today() {
         if(o.status==Status::Confirmed)
             for(const auto& leg:o.trip)if(data().depart(leg)/day==now/day)reserved+=o.activeCount();
     }
-    std::stable_sort(departures.begin(),departures.end(),[](auto a,auto b){return a->start<b->start;});
+    std::stable_sort(departures.begin(),departures.end(),[](auto a,auto b){return a->expected()<b->expected();});
     auto* strip=panel();auto* metrics=row(strip,17,15);
     auto metric=[&](QString title,int value,QString hint){
         auto* group=column(nullptr,0,3);
@@ -83,12 +83,12 @@ void Window::today() {
         const Leg leg{s.id,0,int(line.size())-1,{}};
         const int free=int(available(data(),leg).size());
         const int i=t->rowCount();t->insertRow(i);
-        const auto when=dateOf(s.start)==dateOf(now)?timeText(s.start):
-                dateOf(s.start).toString("dd MMM  ")+timeText(s.start);
+        const auto when=dateOf(s.expected())==dateOf(now)?timeText(s.expected()):
+                dateOf(s.expected()).toString("dd MMM  ")+timeText(s.expected());
         cells(t,i,{when,qs(s.number),qs(line.front().station)+"  →  "+qs(line.back().station),
                    duration(line.back().arrival),free?QString::number(free)+" left":"Full"});
         if(free<=4)t->item(i,4)->setForeground(QColor("#9b550d"));
-        if(s.start-now<31)t->item(i,0)->setForeground(QColor("#af4729"));
+        if(s.expected()-now<31)t->item(i,0)->setForeground(QColor("#af4729"));
         auto* action=button(free?"Sell ticket":"Join list","compact","quickSale"+QString::number(s.id));
         auto* container=new QWidget;row(container,5)->addWidget(action);t->setCellWidget(i,5,container);
         connect(action,&QPushButton::clicked,this,[this,leg,free]{

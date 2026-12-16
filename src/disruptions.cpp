@@ -8,7 +8,7 @@ namespace coach {
 Impact impact(const State& s, int shiftId, Minute now) {
     const auto& service = s.shift(shiftId);
     require(!service.cancelled,"Service already cancelled.");
-    require(service.start>now,"This shift has departed");
+    require(service.expected()>now,"This shift has departed");
     Impact result;
     for (const auto& o : s.orders) {
         const auto uses = [=](const Leg& l){return l.shift==shiftId;};
@@ -31,6 +31,62 @@ bool sameEndpoints(const State& s, const Trip& a, const Trip& b) {
     const auto origin = [&](const Trip& t){ return s.stops(t.front().shift).at(t.front().from).station; };
     const auto terminal = [&](const Trip& t){ return s.stops(t.back().shift).at(t.back().to).station; };
     return origin(a)==origin(b) && terminal(a)==terminal(b);
+}
+
+bool atRisk(const State& s,const Order& o) {
+    if(o.status!=Status::Confirmed && o.status!=Status::Pending)return false;
+    return o.trip.size()==2 && s.depart(o.trip.back())-s.arrive(o.trip.front())<minChange;
+}
+std::vector<Trip> connections(const State& s,int id,Minute now) {
+    const auto& o=s.order(id);
+    require(atRisk(s,o),"No connection needs replacing.");
+    const auto& first=o.trip.front();
+    const auto& second=o.trip.back();
+    if(s.depart(first)<=now && !o.scanned())return {};
+    const auto arrival=s.arrive(first);
+    const auto& stops=s.stops(second.shift);
+    Query q{stops.at(second.from).station,stops.at(second.to).station,arrival+minChange,
+            arrival+maxChange+1,o.activeCount(),Sort::Earliest,true};
+    std::vector<Trip> result;
+    for(auto option:search(s,q,now).journeys) {
+        Trip path{first,option.front()};
+        if(path[0].shift!=path[1].shift && fitsPartner(s,o,path))result.push_back(path);
+    }
+    return result;
+}
+
+std::vector<int> Desk::delay(int id,int minutes,Minute now) {
+    require(session_.manager(),"Manager access required.");
+    const auto& old=state_.shift(id);
+    require(!old.cancelled && old.expected()>now,"Only an active future coach may be updated.");
+    require(minutes>=0 && minutes<=720 && old.start+minutes>now,"Use 0 to 720 minutes and keep the departure in the future.");
+    require(old.delay!=minutes,"This is already the expected time.");
+    State next=state_;
+    for(auto& v:next.shifts)if(v.id==id)v.delay=minutes;
+    next.log.push_back({now,session_.user,Activity::Delay,0,id,0,Method::None,
+                       std::to_string(old.delay)+" to "+std::to_string(minutes)+" min"});
+    std::vector<int> affected,release;
+    for(const auto& o:next.orders) {
+        if(!o.occupied())continue;
+        const bool uses=std::any_of(o.trip.begin(),o.trip.end(),[=](const auto& leg){return leg.shift==id;});
+        if(!uses)continue;
+        const bool lost=atRisk(next,o) || !fitsPartner(next,o,o.trip);
+        if(o.status==Status::Confirmed && lost)affected.push_back(o.id);
+        // Holds carry no payment. Release an impossible connection or an
+        // invalidated time limit, including any linked return reservation.
+        if(o.status==Status::Pending && (lost || next.depart(o.trip.front())<o.holdUntil ||
+            (o.trip.size()==2 && next.depart(o.trip[1])-next.arrive(o.trip[0])>maxChange))) {
+            release.push_back(o.id);
+            if(o.partner)release.push_back(o.partner);
+        }
+    }
+    for(auto& o:next.orders)if(std::find(release.begin(),release.end(),o.id)!=release.end()) {
+        o.status=Status::Voided;o.holdUntil=0;
+        next.log.push_back({now,session_.user,Activity::Release,o.id,id,0,Method::None,"Timetable changed"});
+    }
+    promote(next,now);
+    commit(std::move(next));
+    return affected;
 }
 
 bool fitsPartner(const State& s,const Order& order,const Trip& trip) {

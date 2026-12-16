@@ -24,7 +24,7 @@ void writeFile(const QString& path, const QByteArray& bytes) {
 void exportLedger(const std::vector<Log>& entries,const QString& file) {
     std::string out="date,time,operator,order_id,service_id,event,channel,amount_pence,note\n";
     static const std::vector<std::string> kinds{"Hold","Sale","Release","Refund","Exchange","CheckIn","Export","Join",
-        "Withdraw","Promotion","Disruption","QueueClosed","Cancel","PartialRefund","UndoCheckIn"};
+        "Withdraw","Promotion","Disruption","QueueClosed","Cancel","PartialRefund","UndoCheckIn","Delay"};
     static const std::vector<std::string> channels{"None","Cash","Card","Self-service","Standby"};
     for(const auto& e:entries) {
         out+=dateStamp(e.when)+","+timeStamp(e.when)+","+protectCsv(e.actor)+","+std::to_string(e.order)+","+

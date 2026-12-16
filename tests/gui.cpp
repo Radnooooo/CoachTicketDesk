@@ -387,6 +387,29 @@ int main(int argc,char** argv) {
         require(last.inbound && last.partner && both.view(last.partner).status==Status::Confirmed,"Issue both tickets");
         click(&round,"linkedTrip");
         require(get<QPushButton>(&round,"linkedTrip")->text().contains("Outward"),"Navigate between both orders");
+        Desk disrupted(sample(today),[](const State&){},{Role::Manager,"operator"});
+        const auto nextDay=at(today.addDays(1));
+        const auto late=disrupted.schedule({0,"N26","NORTH",nextDay+730,12},now);
+        const auto missed=disrupted.buy({{3,0,2,{}},{4,0,1,{}}},1,"Eli",now);
+        Window recovery(disrupted,[&]{return now;});recovery.show();settle();
+        click(&recovery,"navShifts");
+        get<QDateEdit>(&recovery,"serviceDate")->setDate(today.addDays(1));
+        get<QLineEdit>(&recovery,"serviceFilter")->setText("T14");click(&recovery,"filterServices");
+        get<QTableWidget>(&recovery,"services")->selectRow(0);
+        acceptDialog([&](QWidget* d){
+            get<QSpinBox>(d,"delayMinutes")->setValue(25);
+            require(get<QLabel>(d,"delayPreview")->text().contains("1 bookings at risk"),"One connection impacted");
+        });
+        click(&recovery,"delayService");
+        require(dialogOk && get<QLabel>(&recovery,"riskBanner")->text().contains("10 min"),"TC-10: actual transfer warning");
+        if(argc>1)recovery.grab().save(dir.filePath("risk.png"));
+        acceptDialog([&](QWidget* d){
+            get<QCheckBox>(d,"approveConnection")->click();
+            if(argc>1)d->grab().save(dir.filePath("rescue.png"));
+        });
+        click(&recovery,"replaceConnection");
+        require(dialogOk && disrupted.view(disrupted.view(missed).replacement).trip.back().shift==late,
+                "Replace second leg from risk banner");
         // TC-12: preview and commit through the real settings dialog.
         QTemporaryDir local;require(local.isValid(),"Isolated live profile");
         Storage storage(local.filePath("desk"));

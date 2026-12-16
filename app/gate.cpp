@@ -11,13 +11,13 @@ void Window::gate() {
     dayPicker->setObjectName("gateDay");toolbar->addWidget(field("Service start date",dayPicker));
     auto* services=combo({});services->setObjectName("gateService");
     std::vector<const Shift*> dayServices;
-    for(const auto& s:data().shifts)if(!s.cancelled && dateOf(s.start)==gateDay_)dayServices.push_back(&s);
-    std::sort(dayServices.begin(),dayServices.end(),[](auto a,auto b){return a->start<b->start;});
+    for(const auto& s:data().shifts)if(!s.cancelled && dateOf(s.expected())==gateDay_)dayServices.push_back(&s);
+    std::sort(dayServices.begin(),dayServices.end(),[](auto a,auto b){return a->expected()<b->expected();});
     bool selected=false;
     for(const auto* s:dayServices) {
         const auto& route=data().stops(s->id);
-        services->addItem(timeText(s->start)+"   "+qs(s->number)+"     "+qs(route.front().station)+" → "+qs(route.back().station),s->id);
-        if(s->id==gateShift_ || (!gateShift_ && !selected && s->start>=now_())) {
+        services->addItem(timeText(s->expected())+"   "+qs(s->number)+"     "+qs(route.front().station)+" → "+qs(route.back().station),s->id);
+        if(s->id==gateShift_ || (!gateShift_ && !selected && s->expected()>=now_())) {
             services->setCurrentIndex(services->count()-1);selected=true;
         }
     }

@@ -174,6 +174,7 @@ void Window::shifts() {
     auto* count=label("","strong");tools->addWidget(count);tools->addStretch();
     QPushButton* cancel=nullptr;
     QPushButton* remove=nullptr;
+    QPushButton* delay=nullptr;
     if(manage) {
         auto* add=button("Add service","primary","newService");
         cancel=button("Cancel service","danger","cancelService");
@@ -182,6 +183,8 @@ void Window::shifts() {
         remove=button("Delete unused","secondary","deleteService");
         remove->setEnabled(false);
         remove->setToolTip("Only services without any bookings or events can be deleted.");
+        delay=button("Set delay","secondary","delayService");delay->setEnabled(false);
+        tools->addWidget(delay);
         tools->addWidget(remove);tools->addWidget(cancel);tools->addWidget(add);
         connect(add,&QPushButton::clicked,this,[=]{ editShift(); });
     }
@@ -201,8 +204,10 @@ void Window::shifts() {
         for(const auto& o:data().orders)for(const auto& l:o.trip)if(l.shift==id)unused=false;
         for(const auto& event:data().log)if(event.service==id)unused=false;
         remove->setEnabled(unused);
-        cancel->setEnabled(id && !data().shift(id).cancelled && data().shift(id).start>now_());
+        cancel->setEnabled(id && !data().shift(id).cancelled && data().shift(id).expected()>now_());
+        delay->setEnabled(cancel->isEnabled());
     });
+    if(manage)connect(delay,&QPushButton::clicked,this,[=]{if(selected())delayService(selected());});
     if(manage)connect(remove,&QPushButton::clicked,this,[=]{
         const auto id=selected();if(!id)return;
         const auto service=data().shift(id);
@@ -222,12 +227,12 @@ void Window::shifts() {
         t->clearSelection();
         t->setRowCount(0);
         auto sorted = data().shifts;
-        std::sort(sorted.begin(),sorted.end(),[](const Shift& a, const Shift& b){ return a.start<b.start; });
+        std::sort(sorted.begin(),sorted.end(),[](const Shift& a, const Shift& b){ return a.expected()<b.expected(); });
         const auto now = now_();
         for (const auto& s : sorted) {
             const auto& line = data().stops(s.id);
             const auto dest = qs(line.back().station);
-            if (!all->isChecked() && dateOf(s.start)!=shiftDay_) continue;
+            if (!all->isChecked() && dateOf(s.expected())!=shiftDay_) continue;
             auto match=[&](const std::string& value){return qs(value).contains(shiftFilter_,Qt::CaseInsensitive);};
             if(!shiftFilter_.isEmpty()) {
                 const bool found=serviceField_==1?match(line.front().station):
@@ -241,8 +246,8 @@ void Window::shifts() {
             const int i=t->rowCount();
             t->insertRow(i);
             QString status = qs(statusText(s,now));
-            if (!s.cancelled && s.start>now && available(data(),{s.id,0,int(line.size())-1,{}}).empty()) status = "Full route sold out";
-            cells(t,i,{qs(s.number),dateOf(s.start).toString("dd MMM yy"),timeText(s.start),
+            if (!s.cancelled && s.expected()>now && available(data(),{s.id,0,int(line.size())-1,{}}).empty()) status = s.delay?status+" · Full":"Full route sold out";
+            cells(t,i,{qs(s.number),dateOf(s.expected()).toString("dd MMM yy"),timeText(s.expected()),
                       qs(line.front().station)+" → "+dest,duration(line.back().arrival),
                       QString("%1 / %2").arg(peak).arg(s.capacity),status});
             t->item(i,0)->setData(Qt::UserRole,s.id);
@@ -252,7 +257,7 @@ void Window::shifts() {
             t->item(i,3)->setToolTip(calls.join(" → "));
             if(!manage)continue;
             auto* edit = button("Edit");
-            edit->setEnabled(!s.cancelled && s.start>now);
+            edit->setEnabled(!s.cancelled && !s.delay && s.expected()>now);
             connect(edit,&QPushButton::clicked,this,[=]{ editShift(s.id); });
             t->setCellWidget(i,7,control(edit));
         }
@@ -265,11 +270,11 @@ void Window::shifts() {
         for (int i=0; i<t->rowCount(); ++i) {
             const int id=t->item(i,0)->data(Qt::UserRole).toInt();
             const auto& shift=data().shift(id);
-            if (shift.start<=now && !shift.cancelled) {
+            if (shift.expected()<=now && !shift.cancelled) {
                 t->item(i,6)->setText(qs(statusText(shift,now)));
                 if(!manage)continue;
                 t->cellWidget(i,7)->setDisabled(true);
-                if (selected()==id) cancel->setEnabled(false);
+                if (selected()==id) {cancel->setEnabled(false);delay->setEnabled(false);}
             }
         }
     });
@@ -279,6 +284,39 @@ void Window::shifts() {
     connect(filter,&QLineEdit::returnPressed,t,update);
     connect(by,&QComboBox::currentIndexChanged,t,update);
     update();
+}
+void Window::delayService(int id) {
+    const auto service=data().shift(id);
+    auto* minutes=spin(0,720,service.delay);
+    minutes->setSuffix(" min");minutes->setObjectName("delayMinutes");
+    auto* preview=label("","callout");preview->setWordWrap(true);preview->setMaximumWidth(460);
+    preview->setObjectName("delayPreview");
+    auto refresh=[&]{
+        auto expected=service.start+minutes->value();
+        try {
+            Desk sandbox(data(),[](const State&){},user());
+            auto affected=sandbox.delay(id,minutes->value(),now_());
+            int released=0;
+            for(const auto& o:data().orders)if(o.status==Status::Pending &&
+                      sandbox.data().order(o.id).status==Status::Voided)++released;
+            preview->setText(QString("Expected %1   %2\n%3 bookings at risk   ·   %4 holds to release")
+                    .arg(dateText(expected),timeText(expected)).arg(affected.size()).arg(released));
+        }catch(const Error& e){preview->setText(QString::fromUtf8(e.what()));}
+    };
+    formDialog(this,"Update "+qs(service.number),"Apply delay",[&](QVBoxLayout* v){
+        v->addWidget(label("Scheduled   "+dateText(service.start)+"    "+timeText(service.start),"strong"));
+        v->addWidget(field("Total delay from scheduled departure",minutes));
+        v->addWidget(preview);connect(minutes,&QSpinBox::valueChanged,preview,refresh);refresh();
+    },[&]{
+        const auto affected=desk_.delay(id,minutes->value(),now_());
+        shiftDay_=dateOf(data().shift(id).expected());
+        if(affected.empty())showPage(Page::Shifts,"Expected time updated. No connections at risk.");
+        else {
+            orderFilter_.clear();routeFilter_=qs(service.number);orderStatus_=0;orderDay_=QDate();
+            selectedOrder_=affected.front();unresolvedOnly_=true;
+            showPage(Page::Orders,QString("%1 updated. Review %2 affected bookings below.").arg(qs(service.number)).arg(affected.size()));
+        }
+    });
 }
 void Window::editShift(int id) {
     const auto shift = id ? data().shift(id) : Shift{0,{}, {},at(shiftDay_,QTime(9,0)),32};

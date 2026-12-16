@@ -67,7 +67,7 @@ string money(std::int64_t pence) {
 void timetable(const State& s,const string& term={}) {
     const auto clock=now();
     auto shifts=s.shifts;
-    std::stable_sort(shifts.begin(),shifts.end(),[](const auto& a,const auto& b){return a.start<b.start;});
+    std::stable_sort(shifts.begin(),shifts.end(),[](const auto& a,const auto& b){return a.expected()<b.expected();});
     int matches=0;
     for(const auto& service:shifts) {
         const auto& stops=s.stops(service.id);
@@ -75,7 +75,7 @@ void timetable(const State& s,const string& term={}) {
         int peak=0;
         for(int i=0;i+1<int(stops.size());++i)peak=std::max(peak,booked(s,service.id,i));
         ++matches;
-        cout<<"#"<<service.id<<"  "<<service.number<<"  "<<dateStamp(service.start)<<" "<<timeStamp(service.start)
+        cout<<"#"<<service.id<<"  "<<service.number<<"  "<<dateStamp(service.expected())<<" "<<timeStamp(service.expected())
             <<"  "<<stops.front().station<<" -> "<<stops.back().station<<"  "<<stops.back().arrival<<" min"
             <<"  booked "<<peak<<'/'<<service.capacity<<"  "<<statusText(service,clock)<<'\n';
     }

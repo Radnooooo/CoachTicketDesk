@@ -15,13 +15,13 @@ void Window::cancelService(int id) {
         const auto summary = QString("%1   %2   %3\n%4 → %5\n\nBookings to refund or rebook    %6  (%7 travellers)\n"
             "Waiting list requests to close    %8  (%9 travellers)\nPending holds to release    %10\n\nThis closes sales and releases every affected leg. "
             "The service cannot be reopened.")
-            .arg(qs(service.number),dateText(service.start),timeText(service.start),
+            .arg(qs(service.number),dateText(service.expected()),timeText(service.expected()),
                  qs(stops.front().station),qs(stops.back().station),
                  QString::number(plan.bookings),QString::number(plan.travellers),
                  QString::number(plan.groups),QString::number(plan.waiting)).arg(plan.held);
         confirm("Cancel this service?",summary,"Cancel service",[=]{
             desk_.cancel(id,now_());
-            shiftDay_=dateOf(service.start);
+            shiftDay_=dateOf(service.expected());
             orderFilter_.clear();routeFilter_.clear();orderDay_=QDate();orderStatus_=0;selectedOrder_=0;
             unresolvedOnly_=plan.bookings>0;
             showPage(unresolvedOnly_?Page::Orders:Page::Shifts,
@@ -112,6 +112,38 @@ void Window::replan(int id) {
             showResult(newId,ref(id)+" voided. Group reissued as "+ref(newId)+".");
         });
 }
+void Window::replaceConnection(int id) {
+    const auto o=desk_.view(id);
+    const auto options=connections(data(),id,now_());
+    if(options.empty()){notifyError(Error("No matching connection is available."));return;}
+    auto* tableView=table({"Coach","Transfer","Depart","Arrive","Fare change"},0,1);
+    tableView->setObjectName("connectionOptions");tableView->setMinimumSize(570,170);
+    tableView->setSelectionMode(QAbstractItemView::SingleSelection);
+    const auto people=o.travelling();
+    for(const auto& t:options) {
+        const auto& second=t.back();
+        const auto n=tableView->rowCount();tableView->insertRow(n);
+        const auto diff=data().groupFare(t,people)-data().remaining(o);
+        cells(tableView,n,{qs(data().shift(second.shift).number),duration(data().depart(second)-data().arrive(t.front())),
+                  dateOf(data().depart(second)).toString("dd MMM ")+timeText(data().depart(second)),
+                  timeText(data().arrive(second)),diff?signedAmount(diff):"No change"});
+    }
+    auto* consent=new QCheckBox("Reissue tickets and record the selected fare difference.");
+    consent->setObjectName("approveConnection");
+    auto* method=combo({"Simulated cash","Simulated card"});
+    formDialog(this,"Replace the second coach","Reissue",[&](QVBoxLayout* v){
+        v->addWidget(label("Keep "+qs(data().shift(o.trip.front().shift).number)+" and the existing first-leg seats.","strong"));
+        v->addWidget(tableView);tableView->selectRow(0);
+        if(user().staff())v->addWidget(method);else{method->setParent(tableView);method->hide();}
+        connect(tableView,&QTableWidget::itemSelectionChanged,consent,[=]{consent->setChecked(false);});
+        v->addWidget(consent);
+    },[&]{
+        require(tableView->currentRow()>=0 && consent->isChecked(),"Choose a service and confirm the change.");
+        const auto change=desk_.rebook(id,options.at(tableView->currentRow()),now_(),method->currentIndex()?Method::Card:Method::Cash);
+        showResult(change,"Connection updated. Use the new passes in "+ref(change)+".");
+    });
+}
+
 void Window::saveTicket(int id) {
     desk_.view(id);
     const auto dir = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);

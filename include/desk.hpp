@@ -35,6 +35,8 @@ struct Shift {
     Minute start = 0;
     int capacity = 0;
     bool cancelled = false;
+    int delay=0;
+    Minute expected() const {return start+delay;} // start stays the published service key
 };
 std::vector<Shift> recurring(Shift first,Minute lastDate,unsigned weekdays);
 
@@ -42,6 +44,7 @@ struct Leg {
     int shift = 0;
     int from = 0, to = 0; // half-open segment range [from, to)
     std::vector<int> seats;
+    int bookedDelay=0; // immutable offset at sale, distinct from today's prediction
 };
 using Trip = std::vector<Leg>;
 enum class Status { Confirmed, Waiting, Refunded, Withdrawn, Disrupted, Rebooked, Closed, Pending, Voided };
@@ -63,7 +66,7 @@ struct Rider { std::string name; FareType type = FareType::Adult; bool refunded=
 struct Pass { std::string code; Minute checked = 0; };
 enum class Method { None, Cash, Card, SelfService, Standby };
 enum class Activity { Hold, Sale, Release, Refund, Exchange, CheckIn, Export,
-                      Join, Withdraw, Promotion, Disruption, QueueClosed, Cancel, PartialRefund, UndoCheckIn };
+                      Join, Withdraw, Promotion, Disruption, QueueClosed, Cancel, PartialRefund, UndoCheckIn, Delay };
 struct Log {
     Minute when = 0;
     std::string actor;
@@ -131,6 +134,8 @@ struct Impact {
     int bookings = 0, travellers = 0, groups = 0, waiting = 0, held = 0;
 };
 Impact impact(const State&, int shiftId, Minute now);
+bool atRisk(const State&,const Order&);
+std::vector<Trip> connections(const State&,int id,Minute now);
 bool fitsPartner(const State&,const Order&,const Trip&);
 bool sameJourney(const Trip&,const Trip&);
 bool exchangeable(const State&,const Order&,Minute now);
@@ -187,6 +192,7 @@ public:
     std::vector<int> refundRiders(int id,const std::vector<int>& indices,Minute now,Method method=Method::Cash);
     void withdraw(int id, Minute now);
     Impact cancel(int shiftId, Minute now);
+    std::vector<int> delay(int shiftId,int minutes,Minute now);
     int rebook(int id, Trip replacement, Minute now, Method method=Method::Cash);
 private:
     Session session_;

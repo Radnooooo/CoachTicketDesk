@@ -139,6 +139,8 @@ private:
     void refundDialog(int id);
     void saveTicket(int id);
     void cancelService(int id);
+    void delayService(int id);
+    void replaceConnection(int id);
     void manageStations();
     void manageRoutes();
     void shifts();

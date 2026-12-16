@@ -85,7 +85,9 @@ void Desk::route(Route value, const std::string& previous) {
 int Desk::schedule(Shift value, Minute now) {
     require(session_.manager(), "Manager access required.");
     require(!value.cancelled, "Use the service cancellation command.");
-    require(value.start > now, "Choose a future departure.");
+    if(!value.id)require(value.delay==0,"Add the published time before reporting delays.");
+    else value.delay=state_.shift(value.id).delay;
+    require(value.expected() > now, "Choose a future departure.");
     State next = state_;
     if (!value.id) {
         value.id = next.shifts.empty() ? 1 : next.shifts.back().id + 1;
@@ -93,7 +95,7 @@ int Desk::schedule(Shift value, Minute now) {
     } else {
         const auto& old = state_.shift(value.id);
         require(!old.cancelled, "Cancelled services are closed.");
-        require(old.start > now, "This shift has departed");
+        require(old.expected() > now, "This shift has departed");
         for (const auto& order : state_.orders)
             for (const auto& leg : order.trip)
                 if (leg.shift == value.id)
@@ -134,6 +136,7 @@ int Desk::book(Trip trip,std::vector<Rider> people,Minute now,Strategy strategy,
     checkTrip(state_, trip, now, party);
     const auto name=people.front().name;
     for (auto& leg : trip) {
+        leg.bookedDelay=state_.shift(leg.shift).delay;
         const auto free = available(state_, leg, strategy);
         require(int(free.size()) >= party, "Insufficient seats for this group.");
         if (leg.seats.empty()) leg.seats.assign(free.begin(), free.begin() + party);
@@ -158,6 +161,7 @@ int Desk::book(Trip trip,std::vector<Rider> people,Minute now,Strategy strategy,
 }
 int Desk::join(Leg leg, int party, const std::string& name, Minute now,std::vector<Rider> people) {
     checkTrip(state_, {leg}, now, party);
+    leg.bookedDelay=state_.shift(leg.shift).delay;
     require(int(available(state_, leg).size()) < party, "Seats are available. Book directly.");
     require(leg.seats.empty(), "Waitlist requests cannot reserve a seat.");
     State next = state_;
@@ -248,31 +252,49 @@ Impact Desk::cancel(int shiftId, Minute now) {
 
 int Desk::rebook(int id, Trip replacement, Minute now,Method method) {
     const auto& original = view(id);
-    require(exchangeable(state_,original,now),"Only an unused booking can be changed before departure.");
+    // A protected transfer replaces only the second coach. Its first seats
+    // and actual boarding times are carried forward, even while in transit.
+    bool protect=false;
+    if(atRisk(state_,original)) {
+        auto choices=connections(state_,id,now);
+        protect=std::any_of(choices.begin(),choices.end(),[&](const auto& t){return sameJourney(t,replacement);});
+    }
+    require(protect || exchangeable(state_,original,now),"Only an unused booking can be changed before departure.");
     require(!sameJourney(original.trip,replacement),"Choose a different service or date.");
     auto people=original.travelling();
-    checkTrip(state_,replacement,now,int(people.size()));
+    const auto created=protect?original.created:now;
+    checkTrip(state_,replacement,created,int(people.size()));
     require(sameEndpoints(state_,original.trip,replacement),"Choose the original boarding and destination stations.");
     require(fitsPartner(state_,original,replacement),"Choose a journey that fits the linked direction.");
     State next = exchangeInventory(state_,id);
     auto& old = editOrder(next,id);
     const int reference = nextOrder(next);
     for (auto& l : replacement) {
+        l.bookedDelay=next.shift(l.shift).delay;
+        if(protect && &l==&replacement.front()) {
+            l.seats=original.activeTrip().front().seats;
+            continue;
+        }
         l.seats = recommendSeats(next,l,int(people.size()),Strategy::LowFragmentation,Preference::Together);
         require(!l.seats.empty(),"This option is no longer available for the entire group.");
     }
     old.replacement = reference;
     old.partner=0;old.inbound=false;
-    next.orders.push_back({reference,people.front().name,int(people.size()),now,std::move(replacement),Status::Confirmed,false,0,original.owner,people});
+    next.orders.push_back({reference,people.front().name,int(people.size()),created,std::move(replacement),Status::Confirmed,false,0,original.owner,people});
     if(original.partner) {
         auto& fresh=next.orders.back();
         fresh.partner=original.partner;fresh.inbound=original.inbound;
         editOrder(next,original.partner).partner=reference;
     }
     issuePasses(next.orders.back());
+    if(protect) {
+        size_t slot=0;
+        for(int i=0;i<original.party;++i)if(!original.riders[i].refunded)
+            next.orders.back().passes[slot++].checked=original.passes[i].checked;
+    }
     const int change=next.total(next.orders.back())-state_.remaining(original);
     next.log.push_back({now,session_.user,Activity::Exchange,id,0,change,change?channel(method):Method::None,
-                        "Replacement "+std::to_string(reference)});
+                        (protect?"Connection replaced ":"Replacement ")+std::to_string(reference)});
     promote(next,now);
     commit(std::move(next));
     return reference;

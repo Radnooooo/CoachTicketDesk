@@ -11,13 +11,15 @@ namespace ui {
 QString fareTitle(FareType type){return QStringList{"Adult","Student","Child"}.at(int(type));}
 QString actionTitle(Activity a){
     return QStringList{"Seat hold","Ticket issued","Hold released","Refund","Replacement","Checked in","PDF exported",
-                       "Standby joined","Withdrawn","Standby issued","Disruption","Queue closed","Cancelled service","Passenger refund","Check-in undone"}.at(int(a));
+                       "Standby joined","Withdrawn","Standby issued","Disruption","Queue closed","Cancelled service","Passenger refund","Check-in undone","Delay update"}.at(int(a));
 }
 QString methodTitle(Method type){return QStringList{"—","Cash","Card","Self-service","Auto standby"}.at(int(type));}
 QString signedAmount(int amount){return amount<0?QString("−")+money(-amount):amount?QString("+")+money(amount):"—";}
 QString ticketState(const State& s,const Order& o,Minute now) {
     if(o.status==Status::Waiting && s.depart(o.trip.front())<=now)return "Expired";
     if(o.status==Status::Confirmed) {
+        if(atRisk(s,o) && s.depart(o.trip.back())>now)return "Connection at risk";
+        if(!fitsPartner(s,o,o.trip) && s.depart(o.trip.back())>now)return "Return at risk";
         const auto n=std::count_if(o.passes.begin(),o.passes.end(),[](const auto& p){return p.checked;});
         if(s.arrive(o.trip.back())<=now) {
             if(n==0)return "No-show";

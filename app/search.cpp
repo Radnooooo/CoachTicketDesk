@@ -35,13 +35,13 @@ void Window::searchPage() {
         const Order* next=nullptr;
         int promoted=0,changes=0;
         for(const auto& o:data().orders)if(desk_.visible(o)) {
-            if(o.status==Status::Disrupted)++changes;
+            if(o.status==Status::Disrupted || (o.status==Status::Confirmed && (atRisk(data(),o) || !fitsPartner(data(),o,o.trip))))++changes;
             if(o.status!=Status::Confirmed || data().depart(o.trip[0])<=now_())continue;
             if(o.promoted)++promoted;
             if(!next || data().depart(o.trip[0])<data().depart(next->trip[0]))next=&o;
         }
         if(next || changes) {
-            const auto text=changes?QString("%1 booking(s) affected by cancellations   ·   Review tickets").arg(changes):
+            const auto text=changes?QString("%1 bookings need attention   ·   Review tickets").arg(changes):
                 (promoted?"Standby seats confirmed   /   ":"Next trip   /   ")+endpoints(data(),next->trip)+
                 "     "+dateText(data().depart(next->trip[0]))+"  "+timeText(data().depart(next->trip[0]));
             auto* jump=button(text,changes?"danger":"dateOn","upcoming");
@@ -239,10 +239,10 @@ QWidget* Window::resultCard(Trip trip, bool standby,QString badge) {
     QStringList codes, detail;
     for (const auto& l : trip) {
         free = std::min(free,int(available(s,l).size()));
-        codes << qs(s.shift(l.shift).number);
+        codes << qs(s.shift(l.shift).number)+(s.shift(l.shift).delay?QString(" +%1m").arg(s.shift(l.shift).delay):"");
         const auto& line = s.stops(l.shift);
         for (int i = l.from; i<=l.to; ++i)
-            detail << timeText(s.shift(l.shift).start+(i==l.to ? line[i].arrival : line[i].departure)) + "  " + qs(line[i].station);
+            detail << timeText(s.shift(l.shift).expected()+(i==l.to ? line[i].arrival : line[i].departure)) + "  " + qs(line[i].station);
     }
     auto* card = panel();
     card->setToolTip(Qt::convertFromPlainText(detail.join("\n")));
@@ -359,9 +359,11 @@ QWidget* Window::itinerary(const Trip& trip, bool withSeats) {
         const auto& s = data();
         const auto& line = s.stops(l.shift);
         const auto& service = s.shift(l.shift);
-        if (arrival) v->addWidget(tag(duration(s.depart(l)-arrival)+" change at "+qs(line.at(l.from).station),"amber"));
+        if (arrival) v->addWidget(tag((s.depart(l)<arrival+minChange?QString("Connection at risk"):
+                          duration(s.depart(l)-arrival)+" change")+" at "+qs(line.at(l.from).station),"amber"));
         auto* top = row();
-        top->addWidget(tag(qs(service.number)+(service.cancelled?"   Cancelled":""),service.cancelled?"amber":"mint"));
+        top->addWidget(tag(qs(service.number)+(service.cancelled?"   Cancelled":service.delay?QString("   +%1 min").arg(service.delay):QString{}),
+                           service.cancelled || service.delay?"amber":"mint"));
         top->addWidget(label(dateText(s.depart(l)),"caption"));
         top->addStretch();
         if (withSeats && !l.seats.empty()) top->addWidget(label((l.seats.size()>1?"Seats ":"Seat ")+seatsText(l),"strong"));
@@ -369,7 +371,7 @@ QWidget* Window::itinerary(const Trip& trip, bool withSeats) {
         for (int i=l.from; i<=l.to; ++i) {
             const bool edge = i==l.from || i==l.to;
             auto* h = row(nullptr,0,12);
-            const auto t = service.start + (i == l.to ? line[i].arrival : line[i].departure);
+            const auto t = service.expected() + (i == l.to ? line[i].arrival : line[i].departure);
             auto* stamp = label(timeText(t),edge?"strong":"muted");
             stamp->setMinimumWidth(53);
             h->addWidget(stamp);
