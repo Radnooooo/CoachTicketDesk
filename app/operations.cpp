@@ -154,7 +154,7 @@ void Window::editRoute(QString previous) {
 }
 void Window::shifts() {
     const bool manage=user().manager();
-    header(manage?"Services":"Timetable","Times are shown at the first stop. Booked shows the busiest section, including temporary holds.");
+    header(manage?"Services":"Timetable","Booked shows peak ticket sales. Select a service for stops, temporary holds and through seats.");
     auto* h = row();
     auto* date = dateEdit(shiftDay_);
     date->setCalendarPopup(true); date->setDisplayFormat("dd MMM yyyy");
@@ -216,7 +216,42 @@ void Window::shifts() {
         });
     });
     if(manage)connect(cancel,&QPushButton::clicked,this,[=]{ if (selected()) cancelService(selected()); });
-    t->setMinimumHeight(522);
+    auto* details=panel();auto* detailBox=column(details,12,7);
+    auto* stops=label("","caption");stops->setWordWrap(true);stops->setObjectName("serviceStops");
+    auto* line=row();auto* totals=label("","muted");totals->setWordWrap(true);line->addWidget(totals,1);
+    auto* pick=button(user().staff()?"Sell this trip":"Book this trip","primary","bookSelected");
+    line->addWidget(pick);detailBox->addWidget(stops);detailBox->addLayout(line);body_->addWidget(details);details->hide();
+    auto refreshSelection=[=]{
+        const auto id=selected();
+        details->setVisible(id!=0);if(!id)return;
+        const auto& route=data().stops(id);
+        const auto& service=data().shift(id);
+        QStringList items;
+        for(const auto& stop:route)items<<qs(stop.station)+"  "+timeText(service.expected()+stop.departure);
+        stops->setText(qs(service.number)+"    ·    "+items.join("   →   "));
+        Leg through{id,0,int(route.size())-1,{}};
+        const auto free=available(data(),through).size();
+        const auto status=qs(statusText(service,now_()));
+        const auto peak=peakLoad(data(),id);
+        totals->setText(status+QString("    ·    Peak sold %1    ·    Peak including holds %2    ·    %3 through seats free    ·    %4 per adult")
+                        .arg(peak.sold).arg(peak.occupied).arg(free).arg(money(data().fare({through}))));
+        pick->setText(free?(user().staff()?"Sell this trip":"Book this trip"):"Join waiting list");
+        pick->setVisible(!service.cancelled && service.expected()>now_());
+    };
+    connect(t,&QTableWidget::itemSelectionChanged,t,refreshSelection);
+    connect(pick,&QPushButton::clicked,t,[=]{
+        const int id=selected();if(!id)return;
+        const auto& service=data().shift(id);
+        if(service.cancelled || service.expected()<=now_()){refreshSelection();return;}
+        const auto& route=data().stops(id);
+        trip_={{id,0,int(route.size())-1,{}}};
+        standby_=available(data(),trip_.front()).empty();
+        returnSearch_=false;outwardLegs_=0;
+        const auto start=at(dateOf(service.expected()));
+        query_={route.front().station,route.back().station,start,start+day,1};
+        returnPage_=Page::Shifts;showPage(Page::Seats);
+    });
+    t->setMinimumHeight(412);
     body_->addWidget(t);
     auto update = [=]{
         shiftDay_ = date->date();
@@ -241,16 +276,16 @@ void Window::shifts() {
                     match(s.number) || match(line.back().station);
                 if(!found)continue;
             }
-            int peak = 0;
-            for (int n=0; n+1<int(line.size()); ++n) peak = std::max(peak,booked(data(),s.id,n));
+            const auto peak=peakLoad(data(),s.id);
             const int i=t->rowCount();
             t->insertRow(i);
             QString status = qs(statusText(s,now));
             if (!s.cancelled && s.expected()>now && available(data(),{s.id,0,int(line.size())-1,{}}).empty()) status = s.delay?status+" · Full":"Full route sold out";
             cells(t,i,{qs(s.number),dateOf(s.expected()).toString("dd MMM yy"),timeText(s.expected()),
                       qs(line.front().station)+" → "+dest,duration(line.back().arrival),
-                      QString("%1 / %2").arg(peak).arg(s.capacity),status});
+                      QString("%1 / %2").arg(peak.sold).arg(s.capacity),status});
             t->item(i,0)->setData(Qt::UserRole,s.id);
+            t->item(i,5)->setToolTip(QString("Peak including temporary holds   %1 / %2").arg(peak.occupied).arg(s.capacity));
             if (s.cancelled) t->item(i,6)->setForeground(QColor("#aa4035"));
             QStringList calls;
             for(const auto& stop:line)calls<<qs(stop.station);
@@ -261,12 +296,13 @@ void Window::shifts() {
             connect(edit,&QPushButton::clicked,this,[=]{ editShift(s.id); });
             t->setCellWidget(i,7,control(edit));
         }
-        count->setText(t->rowCount()?QString("%1 services").arg(t->rowCount()):"No matches. Try another date or station.");
+        count->setText(t->rowCount()?QString("%1 service%2").arg(t->rowCount()).arg(t->rowCount()==1?"":"s"):"No matches");
     };
     connect(&clock_,&QTimer::timeout,t,[=,last=now_()]() mutable {
         const auto now=now_();
         if (now==last) return;
         last=now;
+        refreshSelection();
         for (int i=0; i<t->rowCount(); ++i) {
             const int id=t->item(i,0)->data(Qt::UserRole).toInt();
             const auto& shift=data().shift(id);
@@ -299,7 +335,7 @@ void Window::delayService(int id) {
             int released=0;
             for(const auto& o:data().orders)if(o.status==Status::Pending &&
                       sandbox.data().order(o.id).status==Status::Voided)++released;
-            preview->setText(QString("Expected %1   %2\n%3 bookings at risk   ·   %4 holds to release")
+            preview->setText(QString("Expected %1   %2\nBookings at risk   %3     ·     Holds to release   %4")
                     .arg(dateText(expected),timeText(expected)).arg(affected.size()).arg(released));
         }catch(const Error& e){preview->setText(QString::fromUtf8(e.what()));}
     };
@@ -314,7 +350,7 @@ void Window::delayService(int id) {
         else {
             orderFilter_.clear();routeFilter_=qs(service.number);orderStatus_=0;orderDay_=QDate();
             selectedOrder_=affected.front();unresolvedOnly_=true;
-            showPage(Page::Orders,QString("%1 updated. Review %2 affected bookings below.").arg(qs(service.number)).arg(affected.size()));
+            showPage(Page::Orders,QString("%1 updated. Affected bookings   %2").arg(qs(service.number)).arg(affected.size()));
         }
     });
 }

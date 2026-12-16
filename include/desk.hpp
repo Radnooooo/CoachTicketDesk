@@ -38,7 +38,7 @@ struct Shift {
     int delay=0;
     Minute expected() const {return start+delay;} // start stays the published service key
 };
-std::vector<Shift> recurring(Shift first,Minute lastDate,unsigned weekdays);
+std::vector<Shift> recurring(const Shift& first,Minute lastDate,unsigned weekdays);
 
 struct Leg {
     int shift = 0;
@@ -53,7 +53,7 @@ enum class Preference { Together, Window, Aisle, Any };
 enum class Sort { Earliest, Cheapest, FewestChanges };
 enum class Role { Passenger, Clerk, Manager };
 struct Session {
-    Role role;
+    Role role=Role::Passenger;
     std::string user;
     bool practice = false;
     bool staff() const { return role != Role::Passenger; }
@@ -135,6 +135,8 @@ struct Impact {
 };
 Impact impact(const State&, int shiftId, Minute now);
 bool atRisk(const State&,const Order&);
+// Leg-major indices into Order::passes that are still usable for this journey.
+std::vector<int> currentPasses(const State&,const Order&,Minute now);
 std::vector<Trip> connections(const State&,int id,Minute now);
 bool fitsPartner(const State&,const Order&,const Trip&);
 bool sameJourney(const Trip&,const Trip&);
@@ -148,6 +150,9 @@ bool overlaps(const Leg&, const Leg&);
 std::vector<int> available(const State&, const Leg&, Strategy = Strategy::FirstFit);
 std::vector<int> recommendSeats(const State&, const Leg&, int party, Strategy, Preference);
 Results search(const State&, const Query&, Minute now);
+// Each peak is taken independently over physical route sections.
+struct SeatLoad { int sold=0, occupied=0; };
+SeatLoad peakLoad(const State&,int shiftId);
 int booked(const State&, int shiftId, int segment);
 std::string statusText(const Shift&, Minute now);
 
@@ -168,7 +173,7 @@ public:
     const State& data() const { return state_; }
     // Replace a local timetable only after validating and expiring stale holds in isolation.
     void restore(State snapshot,Minute now);
-    void station(std::string name, const std::string& previous = {});
+    void station(const std::string& name, const std::string& previous = {});
     void route(Route value, const std::string& previous = {});
     int schedule(Shift value, Minute now);
     void scheduleMany(const std::vector<Shift>&,Minute now);
@@ -180,7 +185,7 @@ public:
     int join(Leg leg, int party, const std::string& name, Minute now,std::vector<Rider> people={});
     // Held seats count against availability. No pass is issued until settlement.
     int hold(Trip trip,std::vector<Rider> people,Minute now);
-    int holdReturn(Trip outbound,Trip inbound,std::vector<Rider> people,Minute now);
+    int holdReturn(Trip outbound,Trip inbound,const std::vector<Rider>& people,Minute now);
     void settle(int id,Method method,Minute now);
     void release(int id,Minute now);
     bool expire(Minute now);

@@ -57,7 +57,7 @@ void Desk::restore(State snapshot,Minute now) {
     preview.expire(now);
     commit(preview.data());
 }
-void Desk::station(std::string name, const std::string& previous) {
+void Desk::station(const std::string& name, const std::string& previous) {
     require(session_.manager(), "Manager access required.");
     State next = state_;
     if (previous.empty()) next.stations.push_back(name);
@@ -118,7 +118,7 @@ int Desk::buy(Trip trip, int party, const std::string& name, Minute now, Strateg
 int Desk::hold(Trip trip,std::vector<Rider> people,Minute now) {
     return book(std::move(trip),std::move(people),now,Strategy::LowFragmentation,true);
 }
-int Desk::holdReturn(Trip outbound,Trip inbound,std::vector<Rider> people,Minute now) {
+int Desk::holdReturn(Trip outbound,Trip inbound,const std::vector<Rider>& people,Minute now) {
     // Reuse both one-way validations without ever publishing a half-booking.
     Desk temp(state_,[](const State&){},session_);
     const int out=temp.hold(std::move(outbound),people,now);

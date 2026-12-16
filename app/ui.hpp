@@ -99,7 +99,6 @@ private:
     bool allShiftDays_=false;
     std::vector<std::pair<std::string,std::string>> recent_;
     Page returnPage_=Page::Today;
-    QPointer<QLabel> notice_;
     QTimer clock_;
     Page page_ = Page::Search;
     QVBoxLayout* body_ = nullptr;
@@ -115,6 +114,7 @@ private:
     void chooseReturn(Trip outbound);
     QWidget* steps(int current);
     bool standby_ = false;
+    bool justIssued_=false;
     QString passenger_;
     std::vector<Rider> editing_;
     int serviceField_ = 0;

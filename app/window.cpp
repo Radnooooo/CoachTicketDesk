@@ -17,12 +17,16 @@ Window::Window(Desk& desk, std::function<Minute()> now, Storage* store, Accounts
     setCentralWidget(root);
     shell_ = row(root,0,0);
     scroll_ = new QScrollArea;
+    scroll_->setObjectName("pageScroll");
     scroll_->setWidgetResizable(true);
     scroll_->setFrameShape(QFrame::NoFrame);
     shell_->addWidget(scroll_,1);
     const auto today = dateOf(now_());
     shiftDay_ = today;
     reportDay_ = shiftDay_;gateDay_=today;historyDay_=today;
+    if(user().practice)for(const auto& s:data().shifts)if(s.number=="D01") {
+        gateShift_=s.id;gateDay_=dateOf(s.expected());
+    }
     desk_.expire(now_());
     const auto& names = data().stations;
     query_ = {names.size() > 0 ? names[0] : "", names.size() > 1 ? names[1] : "",
@@ -81,7 +85,7 @@ void Window::closeEvent(QCloseEvent* event) {
 }
 void Window::navigate(Page page) {
     if (!allowed(page) || !canLeave())return;
-    if(page==Page::Orders || page==Page::Standby) {
+    if(page==Page::Orders || page==Page::Standby || page==Page::Bookings || page==Page::Queue) {
         selectedOrder_=0;
         if(page!=page_) { orderFilter_.clear();unresolvedOnly_=false;orderStatus_=0;orderDay_=QDate();routeFilter_.clear(); }
     }
@@ -181,7 +185,6 @@ void Window::showPage(Page page, const QString& message) {
     }
     if (!message.isEmpty()) {
         auto* l = label(message,"success");
-        notice_=l;
         QTimer::singleShot(6500,l,[l]{ l->hide(); });
         l->setWordWrap(true);
         body_->addWidget(l);

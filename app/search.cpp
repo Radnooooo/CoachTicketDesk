@@ -41,11 +41,16 @@ void Window::searchPage() {
             if(!next || data().depart(o.trip[0])<data().depart(next->trip[0]))next=&o;
         }
         if(next || changes) {
-            const auto text=changes?QString("%1 bookings need attention   ·   Review tickets").arg(changes):
+            const auto text=changes?QString("Review affected bookings   ·   %1").arg(changes):
                 (promoted?"Standby seats confirmed   /   ":"Next trip   /   ")+endpoints(data(),next->trip)+
                 "     "+dateText(data().depart(next->trip[0]))+"  "+timeText(data().depart(next->trip[0]));
             auto* jump=button(text,changes?"danger":"dateOn","upcoming");
-            connect(jump,&QPushButton::clicked,this,[this]{navigate(Page::Bookings);});body_->addWidget(jump,0,Qt::AlignLeft);
+            const auto upcoming=next?next->id:0;
+            connect(jump,&QPushButton::clicked,this,[=]{
+                if(!changes && upcoming){showResult(upcoming,{});return;}
+                selectedOrder_=0;orderFilter_.clear();routeFilter_.clear();orderDay_=QDate();
+                orderStatus_=0;unresolvedOnly_=true;showPage(Page::Bookings);
+            });body_->addWidget(jump,0,Qt::AlignLeft);
         }
     }
     auto* controls=row();
@@ -149,7 +154,8 @@ void Window::searchPage() {
         daily.earliest=at(pick);daily.until=daily.earliest+day;
         int best=0;
         if(daily.from!=daily.to && !daily.from.empty()) {
-            for(const auto& trip:search(data(),daily,now_()).journeys) {
+            const auto departures=search(data(),daily,now_());
+            for(const auto& trip:departures.journeys) {
                 const auto fare=data().fare(trip)*daily.party;
                 if(!best || fare<best)best=fare;
             }

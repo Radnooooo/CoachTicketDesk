@@ -1,7 +1,10 @@
 #include "ui.hpp"
+#include "snapshot.hpp"
 #include <QApplication>
 #include <QCheckBox>
 #include <QScrollBar>
+#include <QFontDatabase>
+#include <QStandardPaths>
 #include <QTabWidget>
 #include <QTimer>
 #include <QTemporaryDir>
@@ -20,6 +23,11 @@ template<class T> T* get(QWidget* window, const QString& name) {
     auto* w = window->findChild<T*>(name);
     require(w && w->isEnabled(), "Missing or disabled control " + str(name));
     return w;
+}
+void checkWidth(Window& window,const std::string& page) {
+    settle();
+    auto* bar=get<QScrollArea>(&window,"pageScroll")->horizontalScrollBar();
+    require(!bar->maximum(),page+" exceeds the viewport by "+std::to_string(bar->maximum())+" pixels");
 }
 void click(QWidget* window, QString name) {
     get<QPushButton>(window,name)->click();
@@ -42,6 +50,16 @@ void acceptDialog(const std::function<void(QWidget*)>& fill = {}) {
 } // namespace
 int main(int argc,char** argv) {
     QApplication app(argc,argv);
+    QLocale::setDefault(QLocale(QLocale::English,QLocale::UnitedKingdom));
+#ifdef Q_OS_WIN
+    // Some Qt offscreen builds start without a system font database.
+    if(QFontDatabase::families().isEmpty()) {
+        const QDir fonts(QStandardPaths::writableLocation(QStandardPaths::FontsLocation));
+        for(const auto* file:{"segoeui.ttf","segoeuib.ttf","seguisb.ttf","msyh.ttc"})
+            QFontDatabase::addApplicationFont(fonts.filePath(file));
+        app.setFont(QFont("Segoe UI",9));
+    }
+#endif
     app.setStyleSheet(theme());
     try {
         const QDate today(2026,12,12);
@@ -51,6 +69,7 @@ int main(int argc,char** argv) {
         w.show();
         auto shot = [&](const QString& name) {
             settle();
+            if(name.startsWith("compact"))checkWidth(w,str(name));
             if (argc>1) {
                 QDir dir(QString::fromLocal8Bit(argv[1]));
                 require(dir.mkpath(".") && w.grab().save(dir.filePath(name+".png")),"Save screenshot");
@@ -139,11 +158,14 @@ int main(int argc,char** argv) {
         preference->setCurrentIndex(2); preference->activated(2);
         require(get<QPushButton>(&w,"seat_0_2")->isChecked() && get<QPushButton>(&w,"seat_0_3")->isChecked(),"Aisle selection");
         preference->setCurrentIndex(0); preference->activated(0);
+        get<QComboBox>(&w,"assignTo")->setCurrentIndex(1);
         click(&w,"seat_0_8");
+        require(get<QLabel>(&w,"seatSummary0")->text().contains("P2 → 8"),"Manual seat stays bound to P2");
         get<QLineEdit>(&w,"passenger")->setText("Taylor Quinn");
         require(w.findChild<QLabel*>("separation")->isVisible(),"Warn when a pair is split");
         get<QLineEdit>(&w,"passenger1")->setText("Riley Quinn");
         shot("seats");
+        w.resize(960,640);shot("compact-seats");w.resize(1240,824);settle();
         click(&w,"confirmBooking");
         require(desk.data().orders.back().status==Status::Pending,"Seat hold");
         shot("review");
@@ -156,6 +178,7 @@ int main(int argc,char** argv) {
         const auto id=desk.data().orders.back().id;
         require(desk.data().order(id).name=="Taylor Quinn" && desk.data().order(id).trip[0].seats.back()==8,"Manual selection persisted");
         shot("booking");
+        w.resize(960,640);shot("compact-booking");w.resize(1240,824);settle();
         click(&w,"navHistory");
         require(get<QTableWidget>(&w,"ledger")->rowCount()>=2,"Recorded simulated sale");
         shot("history");
@@ -307,6 +330,9 @@ int main(int argc,char** argv) {
         get<QLineEdit>(&boarding,"scan")->setText(code);click(&boarding,"checkIn");
         require(gateDesk.data().order(1).scanned(),"Check in from desk");
         if(argc>1)boarding.grab().save(dir.filePath("gate.png"));
+        boarding.resize(960,640);checkWidth(boarding,"Gate");
+        if(argc>1)boarding.grab().save(dir.filePath("compact-gate.png"));
+        boarding.resize(1240,824);settle();
         get<QLineEdit>(&boarding,"scan")->setText(code);click(&boarding,"checkIn");
         require(get<QLabel>(&boarding,"gateResult")->property("failed").toBool(),"Reject duplicate scan");
         acceptDialog();click(&boarding,"undo_1_0");
@@ -341,6 +367,7 @@ int main(int argc,char** argv) {
         click(&personal,"seat_0_8");click(&personal,"confirmBooking");click(&personal,"issue");
         const auto sale=mixed.data().orders.back();
         require(sale.passes.size()==6 && mixed.data().total(sale)==4140,"Mixed fares on two coaches");
+        exportTicket(mixed.data(),sale.id,now,dir.filePath("mixed.pdf"));
         get<QLineEdit>(&personal,"orderFilter")->setText("Mira");click(&personal,"findOrders");
         require(get<QLabel>(&personal,"orderRider1")->text()=="Mira","Find a companion");
         acceptDialog([&](QWidget* d){
@@ -350,6 +377,7 @@ int main(int argc,char** argv) {
         });
         click(&personal,"refund");
         require(dialogOk && mixed.data().remaining(mixed.view(sale.id))==2700,"Partial mixed refund");
+        exportTicket(mixed.data(),sale.id,now,dir.filePath("partial.pdf"));
         QTimer::singleShot(50,[&]{
             auto* d=QApplication::activeModalWidget();
             if(!d)return;
@@ -369,8 +397,10 @@ int main(int argc,char** argv) {
         Desk both(sample(today),[](const State&){},{Role::Passenger,"rider.two"});
         Window round(both,[=]{return now;});round.show();settle();
         click(&round,"day1");
+        if(argc>1)round.grab().save(dir.filePath("passenger.png"));
         get<QComboBox>(&round,"journeyType")->setCurrentIndex(1);
         get<QDateEdit>(&round,"returnDate")->setDate(today.addDays(2));click(&round,"search");
+        round.resize(960,640);checkWidth(round,"Return search");round.resize(1240,824);settle();
         acceptDialog([&](QWidget* d){
             require(get<QTableWidget>(d,"returnOptions")->rowCount()>=1,"Return journeys");
             if(argc>1)d->grab().save(dir.filePath("return-options.png"));
@@ -379,6 +409,7 @@ int main(int argc,char** argv) {
         require(dialogOk,"Select return from list");
         get<QLineEdit>(&round,"passenger")->setText("Jordan");click(&round,"confirmBooking");
         if(argc>1)round.grab().save(dir.filePath("return-review.png"));
+        round.resize(960,640);checkWidth(round,"Return review");round.resize(1240,824);settle();
         click(&round,"editDetails");
         require(get<QLineEdit>(&round,"passenger")->text()=="Jordan" && get<QTabWidget>(&round,"coaches")->count()==2,
                 "Retain both directions on edit");
@@ -398,11 +429,22 @@ int main(int argc,char** argv) {
         get<QTableWidget>(&recovery,"services")->selectRow(0);
         acceptDialog([&](QWidget* d){
             get<QSpinBox>(d,"delayMinutes")->setValue(25);
-            require(get<QLabel>(d,"delayPreview")->text().contains("1 bookings at risk"),"One connection impacted");
+            require(get<QLabel>(d,"delayPreview")->text().contains("Bookings at risk   1"),"One connection impacted");
         });
         click(&recovery,"delayService");
         require(dialogOk && get<QLabel>(&recovery,"riskBanner")->text().contains("10 min"),"TC-10: actual transfer warning");
         if(argc>1)recovery.grab().save(dir.filePath("risk.png"));
+        recovery.resize(960,640);checkWidth(recovery,"Connection risk");recovery.resize(1240,824);settle();
+        exportTicket(disrupted.data(),missed,now,dir.filePath("risk.pdf"));
+        QTimer::singleShot(60,[&]{
+            auto* d=QApplication::activeModalWidget();
+            if(!d)return;
+            auto* available=d->findChild<QComboBox*>("passList");
+            dialogOk=available && available->count()==1 && available->currentText().contains("T14");
+            d->close();
+        });
+        dialogOk=false;click(&recovery,"showPass");
+        require(dialogOk,"No boarding code for an invalid transfer");
         acceptDialog([&](QWidget* d){
             get<QCheckBox>(d,"approveConnection")->click();
             if(argc>1)d->grab().save(dir.filePath("rescue.png"));
@@ -410,6 +452,29 @@ int main(int argc,char** argv) {
         click(&recovery,"replaceConnection");
         require(dialogOk && disrupted.view(disrupted.view(missed).replacement).trip.back().shift==late,
                 "Replace second leg from risk banner");
+        // The public practice buttons must lead to live data, even near midnight.
+        const auto lateNow=at(today,QTime(23,47));
+        Desk practice(practiceDesk(sample(today),lateNow),[](const State&){},{Role::Manager,"Casey",true});
+        Window demo(practice,[&]{return lateNow;});demo.show();settle();
+        if(argc>1)demo.grab().save(dir.filePath("practice.png"));
+        demo.resize(960,640);checkWidth(demo,"Practice");demo.resize(1240,824);settle();
+        click(&demo,"tryBoarding");
+        require(get<QComboBox>(&demo,"gateService")->currentText().contains("D01") &&
+                get<QTableWidget>(&demo,"manifest")->rowCount()==2,"Overnight practice boarding");
+        click(&demo,"board_10_0");
+        require(practice.view(10).scanned(),"Working practice check-in");
+        click(&demo,"navToday");click(&demo,"tryStandby");
+        require(get<QPushButton>(&demo,"refund")->isEnabled(),"Practice group can release seats");
+        click(&demo,"navToday");
+        acceptDialog([&](QWidget* d){get<QSpinBox>(d,"delayMinutes")->setValue(25);});
+        click(&demo,"tryDelay");
+        require(dialogOk && get<QPushButton>(&demo,"replaceConnection")->isVisible(),"Practice recovery");
+        click(&demo,"navShifts");
+        get<QDateEdit>(&demo,"serviceDate")->setDate(today.addDays(1));
+        get<QLineEdit>(&demo,"serviceFilter")->setText("N26");click(&demo,"filterServices");
+        get<QTableWidget>(&demo,"services")->selectRow(0);
+        click(&demo,"bookSelected");
+        require(get<QPushButton>(&demo,"confirmBooking")->isVisible(),"Timetable to seats");
         // TC-12: preview and commit through the real settings dialog.
         QTemporaryDir local;require(local.isValid(),"Isolated live profile");
         Storage storage(local.filePath("desk"));

@@ -23,7 +23,11 @@ int main() {
         bool fail=false;
         Desk desk(seed,[&](const State&){require(!fail,"Save failed");},{Role::Clerk,"agent"});
         const auto id=desk.hold(trip,group,now);
+        require(booked(desk.data(),1,0)==0 && peakLoad(desk.data(),1).occupied==3 &&
+                available(desk.data(),trip.front()).empty(),"A full hold reserves inventory without inflating sales");
         desk.settle(id,Method::Card,now);
+        require(peakLoad(desk.data(),1).sold==3 && peakLoad(desk.data(),1).occupied==3,
+                "Settlement converts a hold to a sale exactly once");
         const auto tickets=desk.view(id).passes;
         std::set<std::string> codes;
         for(const auto& p:tickets)codes.insert(p.code);
@@ -160,6 +164,10 @@ int main() {
         require(delayed.delay(1,25,date+2)==std::vector<int>{ticket} &&
                 delayed.view(pending).status==Status::Voided && atRisk(delayed.data(),delayed.view(ticket)) &&
                 delayed.data().depart(direct[1])-delayed.data().arrive(direct[0])==10,"TC-10: 35 -> 10 minutes");
+        require(currentPasses(delayed.data(),delayed.view(ticket),date+2)==std::vector<int>({0,1}),
+                "At-risk tickets include only the valid first coach");
+        require(currentPasses(delayed.data(),delayed.view(ticket),date+585).empty(),
+                "Do not offer a missed transfer");
         auto late=parseSnapshot(snapshot(delayed.data()));
         denied([&]{delayed.buy(direct,1,"Too late",date+3);});
         Desk refund(late,[](const State&){},{Role::Manager,"mgr"});
@@ -177,6 +185,8 @@ int main() {
                 booked(delayed.data(),2,0)==0 && booked(delayed.data(),3,0)==2 && ledger(delayed.data())==3600,
                 "Retain prior boarding, free only the second leg");
         denied([&]{delayed.checkIn(1,oldPass,date+550);});
+        require(currentPasses(delayed.data(),delayed.view(rescued),date+700)==std::vector<int>({2}),
+                "Only the first rider boarded and may present the replacement pass");
         delayed.checkIn(3,delayed.view(rescued).passes[2].code,date+700);
         require(parseSnapshot(snapshot(delayed.data())).order(rescued).passes[2].checked==date+700,
                 "Complete the recovered connection");

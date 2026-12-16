@@ -1,5 +1,6 @@
 // Select the data directory, establish a session and isolate demonstration data.
 #include "ui.hpp"
+#include "snapshot.hpp"
 #include <QApplication>
 #include <QMessageBox>
 #include <QStandardPaths>
@@ -54,8 +55,8 @@ int main(int argc, char** argv) {
             if (!session) return 0;
             coach::State state;
             if (session->practice) {
-                state=coach::sample(QDate::currentDate());
-                for(auto& o:state.orders) if(o.name=="Alex")o.owner="Alex";
+                const auto now=coach::clockNow();
+                state=coach::practiceDesk(coach::sample(coach::dateOf(now)),now);
             } else {
                 try { state=store.load(QDate::currentDate(),false); }
                 catch(const coach::Error&) {

@@ -219,8 +219,24 @@ void Desk::undoCheckIn(int service,const std::string& pass,Minute now) {
                         "Seat "+std::to_string(leg.seats[found.rider])});
     commit(std::move(next));
 }
+std::vector<int> currentPasses(const State& s,const Order& o,Minute now) {
+    std::vector<int> result;
+    if(o.status!=Status::Confirmed)return result;
+    const bool risky=atRisk(s,o);
+    for(int leg=0;leg<int(o.trip.size());++leg) {
+        if(s.depart(o.trip[leg])<=now || (leg && risky))continue;
+        for(int i=0;i<o.party;++i) {
+            if(o.riders[i].refunded)continue;
+            // Before the first departure we can issue both passes. Afterwards
+            // the second pass is useful only to riders who boarded the first.
+            if(leg && s.depart(o.trip.front())<=now && !o.passes[i].checked)continue;
+            result.push_back(leg*o.party+i);
+        }
+    }
+    return result;
+}
 void Desk::recordExport(int order,Minute now) {
-    require(view(order).status==Status::Confirmed,"Only active tickets can be exported.");
+    require(!currentPasses(state_,view(order),now).empty(),"Only active tickets can be exported.");
     State next=state_;
     next.log.push_back({now,session_.user,Activity::Export,order});commit(std::move(next));
 }

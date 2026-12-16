@@ -72,12 +72,11 @@ void timetable(const State& s,const string& term={}) {
     for(const auto& service:shifts) {
         const auto& stops=s.stops(service.id);
         if(lower(service.number).find(term)==string::npos && lower(stops.back().station).find(term)==string::npos)continue;
-        int peak=0;
-        for(int i=0;i+1<int(stops.size());++i)peak=std::max(peak,booked(s,service.id,i));
+        const auto peak=peakLoad(s,service.id);
         ++matches;
         cout<<"#"<<service.id<<"  "<<service.number<<"  "<<dateStamp(service.expected())<<" "<<timeStamp(service.expected())
             <<"  "<<stops.front().station<<" -> "<<stops.back().station<<"  "<<stops.back().arrival<<" min"
-            <<"  booked "<<peak<<'/'<<service.capacity<<"  "<<statusText(service,clock)<<'\n';
+            <<"  booked "<<peak.sold<<'/'<<service.capacity<<"  occupied "<<peak.occupied<<"  "<<statusText(service,clock)<<'\n';
     }
     if(!matches)cout<<"No matching services.\n";
 }
@@ -93,15 +92,17 @@ void describe(const State& s,const Trip& trip) {
 void display(const Desk& desk,const Order& order) {
     const auto& s=desk.data();
     static const char* states[]={"Confirmed","Waiting","Refunded","Withdrawn","Disrupted","Rebooked","Closed","Held","Released"};
-    cout<<"Order "<<order.id<<"  "<<states[int(order.status)]<<"  "<<order.name<<" x"<<order.party<<"  ";
-    describe(s,order.trip);cout<<money(s.remaining(order))<<'\n';
+    cout<<"Order "<<order.id<<"  "<<states[int(order.status)]<<"  "<<order.name<<" x"<<order.activeCount()<<"  ";
+    describe(s,order.activeTrip());cout<<money(s.remaining(order))<<'\n';
+    if(order.partner)cout<<(order.inbound?"Outward":"Return")<<" order: "<<order.partner<<'\n';
+    if(atRisk(s,order))cout<<"Connection at risk. Use Change journey for another coach.\n";
     if(order.status==Status::Waiting)cout<<"Queue position: "<<queuePosition(s,order,now())<<'\n';
-    if(order.status==Status::Confirmed)
-        for(size_t i=0;i<order.passes.size();++i) {
-            if(order.riders[i%order.party].refunded)continue;
-            const auto& ticket=order.passes[i];
-            cout<<"   "<<order.riders[i%order.party].name<<" | "<<ticket.code<<(ticket.checked?" checked in":"")<<'\n';
-        }
+    for(const auto i:currentPasses(s,order,now())) {
+        const auto& ticket=order.passes[i];
+        cout<<"   P"<<i%order.party+1<<"  "<<order.riders[i%order.party].name<<" | "
+            <<s.shift(order.trip[i/order.party].shift).number<<"  "
+            <<ticket.code<<(ticket.checked?" checked in":"")<<'\n';
+    }
 }
 void orders(const Desk& desk,bool queue=false) {
     int count=0;
@@ -166,7 +167,8 @@ void sell(Desk& desk) {
 }
 void manage(Desk& desk) {
     require(desk.session().manager(),"Manager access required.");
-    const int option=ask("1 Add station / 2 Add route / 3 Add service / 4 Capacity / 5 Cancel service",1,5);
+    const int option=ask("1 Add station / 2 Add route / 3 Add service / 4 Capacity / 5 Cancel service\n"
+                         "6 Repeat service / 7 Set delay",1,7);
     if(option==1)desk.station(line("New station"));
     else if(option==2) {
         Route r{line("Route code"),{}};
@@ -181,16 +183,37 @@ void manage(Desk& desk) {
             r.stops.push_back(stop);
         }
         desk.route(r);
-    } else if(option==3) {
+    } else if(option==3 || option==6) {
         for(const auto& r:desk.data().routes)cout<<r.code<<"  "<<r.stops.front().station<<" -> "<<r.stops.back().station<<'\n';
         Shift shift;
         shift.route=line("Route code");shift.number=line("Service number");
         shift.start=date();shift.start+=clockTime();
         shift.capacity=ask("Seat capacity",1,maxSeats);
+        if(option==6) {
+            cout<<"Last date (inclusive)\n";
+            const auto last=date();
+            const auto frequency=ask("1 Every day / 2 Weekdays / 3 Weekends",1,3);
+            auto batch=recurring(shift,last,frequency==1?127u:frequency==2?31u:96u);
+            auto rejected=conflicts(desk.data(),batch,now());
+            cout<<batch.size()<<" services proposed. Conflicts: "<<rejected.size()<<'\n';
+            for(auto t:rejected)cout<<"  "<<dateStamp(t)<<'\n';
+            require(rejected.empty(),"Change the dates or service number. No services added.");
+            if(confirm()){
+                desk.scheduleMany(batch,now());
+                cout<<batch.size()<<" services added.\n";
+            }
+            return;
+        }
         const int id=desk.schedule(shift,now());cout<<"Service ID "<<id<<'\n';
     } else {
         auto service=desk.data().shift(ask("Service ID"));
-        if(option==4) {
+        if(option==7) {
+            const int delay=ask("Delay from scheduled departure in minutes",0,720);
+            cout<<service.number<<" expected at "<<dateStamp(service.start+delay)<<" "<<timeStamp(service.start+delay)<<'\n';
+            if(!confirm())return;
+            auto affected=desk.delay(service.id,delay,now());
+            cout<<affected.size()<<" bookings at risk.\n";
+        } else if(option==4) {
             service.capacity=ask("New capacity",1,maxSeats);desk.schedule(service,now());
         } else {
             auto affected=impact(desk.data(),service.id,now());
@@ -201,13 +224,35 @@ void manage(Desk& desk) {
     }
     cout<<"Schedule updated.\n";
 }
+void refund(Desk& desk) {
+    const int id=ask("Order ID");
+    const auto& order=desk.view(id);
+    display(desk,order);
+    const bool group=order.status==Status::Confirmed && order.activeCount()>1;
+    const auto answer=lower(line(group?"Refund all [y], one traveller [P number, e.g. P2] or cancel [N]":
+                                      "Refund this booking [y/N]"));
+    std::vector<int> promoted;
+    if(answer=="y")promoted=desk.refund(id,now());
+    else if(group && answer.size()>1 && answer[0]=='p') {
+        int i=integer(answer.substr(1),1,order.party)-1;
+        const auto& rider=order.riders[i];
+        require(!rider.refunded && !order.boarded(i),"Select an unused active ticket.");
+        cout<<"Refund "<<rider.name<<"  "<<money(desk.data().groupFare(order.trip,{rider}))<<'\n';
+        if(!confirm())return;
+        promoted=desk.refundRiders(id,{i},now());
+    } else {
+        require(answer.empty() || answer=="n","Enter y, n or an available P number.");
+        return;
+    }
+    cout<<"Refunded. "<<promoted.size()<<" groups promoted.\n";
+}
 void run(Desk& desk,Files* files) {
     const auto& who=desk.session();
     while(true) {
         desk.expire(now());
         cout<<"\n"<<who.user<<"   1 Timetable   2 Find number/terminal   3 Buy or join queue\n"
               "4 Orders   5 Refund   6 Waiting list   7 Change journey   8 Held seats\n";
-        if(who.staff())cout<<"9 Check in\n";
+        if(who.staff())cout<<"9 Check in or undo\n";
         if(who.manager())cout<<"10 Services   11 Daily report"<<(files?"   12 Add ticket agent":"")<<'\n';
         cout<<"0 Sign out\n";
         try {
@@ -217,21 +262,22 @@ void run(Desk& desk,Files* files) {
             else if(action==2)timetable(desk.data(),lower(line("Service number or terminal")));
             else if(action==3)sell(desk);
             else if(action==4)orders(desk);
-            else if(action==5) {
-                const int id=ask("Order ID");
-                display(desk,desk.view(id));
-                if(confirm()) {
-                    auto changed=desk.refund(id,now());
-                    cout<<"Refunded. "<<changed.size()<<" groups promoted.\n";
-                }
-            } else if(action==6) {
+            else if(action==5)refund(desk);
+            else if(action==6) {
                 orders(desk,true);
                 const auto id=ask("Withdraw request by order ID (0 = back)",0);
                 if(id && confirm())desk.withdraw(id,now());
             } else if(action==7) {
                 const int id=ask("Order ID");
                 const auto& old=desk.view(id);
-                const auto choices=alternatives(desk.data(),id,now());
+                // A delayed connection can be repaired even with the first leg already used.
+                auto choices=atRisk(desk.data(),old)?connections(desk.data(),id,now()):std::vector<Trip>{};
+                if(exchangeable(desk.data(),old,now())) {
+                    for(const auto& option:alternatives(desk.data(),id,now())) {
+                        if(std::none_of(choices.begin(),choices.end(),[&](const Trip& c){return sameJourney(c,option);}))
+                            choices.push_back(option);
+                    }
+                }
                 require(!choices.empty(),"No replacement found.");
                 for(size_t i=0;i<choices.size();++i) {
                     cout<<i+1<<"  ";describe(desk.data(),choices[i]);
@@ -250,7 +296,12 @@ void run(Desk& desk,Files* files) {
                 if(move==2)desk.release(id,now());
             } else if(action==9) {
                 const int service=ask("Service ID");
-                auto code=line("Ticket number");
+                auto code=line("Ticket number (or type undo)");
+                if(lower(code)=="undo") {
+                    code=line("Checked-in ticket number");
+                    if(confirm()){desk.undoCheckIn(service,code,now());cout<<"Check-in reversed.\n";}
+                    continue;
+                }
                 auto scan=desk.checkIn(service,code,now());
                 cout<<"Checked in: "<<desk.view(scan.order).riders[scan.rider].name<<'\n';
             } else if(action==10)manage(desk);
@@ -267,7 +318,7 @@ void run(Desk& desk,Files* files) {
     }
 }
 void practice() {
-    Desk demo(example(today(),true),[](const State&){},{Role::Manager,"practice",true});
+    Desk demo(practiceDesk(example(today(),true),now()),[](const State&){},{Role::Manager,"practice",true});
     cout<<"Practice desk. Changes are discarded on exit.\n";
     run(demo,nullptr);
 }

@@ -48,7 +48,8 @@ std::vector<Trip> connections(const State& s,int id,Minute now) {
     Query q{stops.at(second.from).station,stops.at(second.to).station,arrival+minChange,
             arrival+maxChange+1,o.activeCount(),Sort::Earliest,true};
     std::vector<Trip> result;
-    for(auto option:search(s,q,now).journeys) {
+    const auto departures=search(s,q,now);
+    for(const auto& option:departures.journeys) {
         Trip path{first,option.front()};
         if(path[0].shift!=path[1].shift && fitsPartner(s,o,path))result.push_back(path);
     }

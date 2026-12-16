@@ -4,7 +4,7 @@
 #include <set>
 
 namespace coach {
-std::vector<Shift> recurring(Shift first,Minute lastDate,unsigned weekdays) {
+std::vector<Shift> recurring(const Shift& first,Minute lastDate,unsigned weekdays) {
     const auto start=first.start/day;
     const auto end=lastDate/day;
     require(first.start>0 && first.start<100000000 && end>=start && end-start<366,

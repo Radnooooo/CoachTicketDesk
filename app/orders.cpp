@@ -22,23 +22,27 @@ QWidget* Window::bookingDetail(int id) {
     const bool risk=atRisk(data(),o);
     const bool clash=confirmed && !fitsPartner(data(),o,o.trip);
     auto* card=panel();card->setObjectName("orderCard");
-    auto* v=column(card,16,10);
+    auto* v=column(card,14,9);
     auto* top=row();
     top->addWidget(label(ref(id),"strong"));
     auto* status=tag(ticketState(data(),o,now_()),disrupted || queue || risk || clash?"amber":confirmed?"mint":"slate");
     top->addWidget(status);
     top->addStretch();
+    auto* value=label(money(data().remaining(o)),"price");top->addWidget(value);
+    value->setToolTip(o.status==Status::Refunded?"Amount returned":queue?"Quoted fare":"Ticket value");
     auto* trail=button("History","link","receipt");
     connect(trail,&QPushButton::clicked,this,[=]{receipt(id);});
-    top->addWidget(trail);
     v->addLayout(top);
     auto* title=label(endpoints(data(),o.trip),"heading");
     title->setWordWrap(true);v->addWidget(title);
     QStringList codes;
     for(const auto& l:o.trip)codes<<qs(data().shift(l.shift).number);
-    auto* info=label(dateText(start)+"    "+timeText(start)+" → "+timeText(data().arrive(o.trip.back()))+
-                     "    ·    "+codes.join(" + "),"caption");
-    info->setWordWrap(true);v->addWidget(info);
+    const auto end=data().arrive(o.trip.back());
+    const auto extra=dateOf(start).daysTo(dateOf(end));
+    auto* info=label(dateText(start)+"    "+timeText(start)+" → "+timeText(end)+
+                     (extra?QString(" +%1").arg(extra):"")+"\\n"+codes.join(" + "),"caption");
+    info->setWordWrap(true);
+    auto* timing=row();timing->addWidget(info,1);timing->addWidget(trail);v->addLayout(timing);
     if(risk || clash) {
         const auto gap=risk?data().depart(o.trip.back())-data().arrive(o.trip.front()):0;
         auto text=clash?QString("The outward journey now overlaps the return. Change one direction."):
@@ -50,8 +54,7 @@ QWidget* Window::bookingDetail(int id) {
         auto* warning=label(text,"callout");warning->setObjectName("riskBanner");warning->setWordWrap(true);
         v->addWidget(warning);
         if(!options.empty()) {
-            auto* reroute=button("Keep first coach & replace connection","secondary","replaceConnection");
-            reroute->setText("Replace second coach   →");
+            auto* reroute=button("Replace second coach   →","primary","replaceConnection");
             connect(reroute,&QPushButton::clicked,this,[=]{replaceConnection(id);});
             v->addWidget(reroute);
         }
@@ -87,13 +90,15 @@ QWidget* Window::bookingDetail(int id) {
         });
         v->addWidget(resume);
     }
-    if(confirmed && data().depart(o.trip.back())>now_()) {
-        auto* show=button("Boarding passes","primary","showPass");
+    if(!currentPasses(data(),o,now_()).empty()) {
+        auto* show=button(risk?"First coach passes":"Boarding passes",risk?"secondary":"primary","showPass");
         connect(show,&QPushButton::clicked,this,[=]{ticketBook(id);});
         auto* pdf=button("Save PDF","secondary","saveTicket");
         connect(pdf,&QPushButton::clicked,this,[=]{saveTicket(id);});
         auto* files=row();files->addWidget(show,1);files->addWidget(pdf);v->addLayout(files);
-        onDeparture(card,data().depart(o.trip.back()),[=]{show->setDisabled(true);pdf->setDisabled(true);});
+        for(const auto& segment:o.trip)onDeparture(card,data().depart(segment),[=]{
+            if(currentPasses(data(),desk_.view(id),now_()).empty()){show->setDisabled(true);pdf->setDisabled(true);}
+        });
     }
 
     auto* tabs=new QTabWidget;
@@ -117,13 +122,14 @@ QWidget* Window::bookingDetail(int id) {
             QString part=qs(data().shift(l.shift).number)+"  ·  Seat "+QString::number(l.seats[i]);
             if(confirmed) {
                 const auto& pass=o.passes[j*o.party+i];
-                part+=pass.checked?"  ✓ In":data().depart(l)<=now_()?"  · Missed":"  · Expected";
+                part+=pass.checked?"  ✓ In":data().depart(l)<=now_()?"  · Missed":
+                      risk && j>0?"  · At risk":"  · Expected";
                 details<<qs(pass.code);
             }
             parts<<part;
         }
         if(!parts.isEmpty()) {
-            auto* detail=label(parts.join("     /     "),"muted");
+            auto* detail=label(parts.join("   /   "),"muted");
             detail->setWordWrap(true);
             detail->setToolTip(details.join("\n"));list->addWidget(detail);
         }
@@ -137,13 +143,8 @@ QWidget* Window::bookingDetail(int id) {
     };
     tabs->addTab(wrap(people),QString("Travellers (%1)").arg(o.activeCount()));
     tabs->addTab(wrap(itinerary(o.activeTrip(),confirmed)),"Itinerary");
-    tabs->setMinimumHeight(o.party>=3?250:180);
+    tabs->setFixedHeight(o.party>2?231:o.party==2?191:168);
     v->addWidget(tabs);
-    auto* fare=row();
-    const auto fareLabel=o.status==Status::Refunded?"Refunded":queue || o.status==Status::Pending?"Quoted fare":
-                         confirmed?"Ticket value":"Original fare";
-    fare->addWidget(label(fareLabel,"caption"));fare->addStretch();
-    fare->addWidget(label(money(data().remaining(o)),"price"));v->addLayout(fare);
     auto* actions=row();
     if(exchangeable(data(),o,now_())) {
         auto* change=button(disrupted?"Find alternatives":"Change journey",disrupted?"primary":"secondary","replan");
@@ -168,7 +169,9 @@ QWidget* Window::bookingDetail(int id) {
         });
         actions->addWidget(cancel);
     }
-    v->addLayout(actions);
+    // isEmpty() includes visibility and is true before a new card is shown.
+    if(actions->count()==0)delete actions;
+    else v->insertLayout(v->count()-1,actions);
     if((confirmed || queue) && future)onDeparture(card,start,[=]{
         status->setText(ticketState(data(),desk_.view(id),now_()));
         for(auto* b:card->findChildren<QPushButton*>())
@@ -240,12 +243,17 @@ class OrderModel final : public QAbstractTableModel {
 public:
     std::vector<QStringList> rows;
     std::vector<int> ids;
+    bool compact=false;
     explicit OrderModel(QObject* parent):QAbstractTableModel(parent){}
     int rowCount(const QModelIndex& parent={}) const override {return parent.isValid()?0:int(ids.size());}
     int columnCount(const QModelIndex& parent={}) const override {return parent.isValid()?0:4;}
     QVariant data(const QModelIndex& idx,int role) const override {
         if(!idx.isValid() || idx.row()>=rowCount())return {};
         const auto& r=rows.at(idx.row());
+        if(role==Qt::DisplayRole && compact) {
+            if(idx.column()==1)return r.at(0)+"\n"+r.at(1);
+            if(idx.column()==3)return r.at(2)+"\n"+r.at(3);
+        }
         if (role==Qt::DisplayRole)return r.at(idx.column());
         if (role==Qt::ToolTipRole)return Qt::convertFromPlainText(r.join("   "));
         if (role==Qt::ForegroundRole && idx.column()==3)
@@ -254,7 +262,27 @@ public:
     }
     QVariant headerData(int i,Qt::Orientation side,int role) const override {
         if(side!=Qt::Horizontal || role!=Qt::DisplayRole)return {};
+        if(compact)return i==1?"Booking":"Journey";
         return QStringList{"Reference","Lead passenger","Departure","Status"}.value(i);
+    }
+};
+// Compact mode keeps all four fields, stacking them in two columns. Avoid
+// shrinking the traveller name to a few letters beside the detail panel.
+class OrderTable final : public QTableView {
+    OrderModel* rows_;
+public:
+    explicit OrderTable(OrderModel* model):rows_(model) {setModel(model);}
+    void resizeEvent(QResizeEvent* e) override {
+        QTableView::resizeEvent(e);
+        const bool small=width()<465;
+        if(small==rows_->compact)return;
+        rows_->compact=small;
+        setColumnHidden(0,small);setColumnHidden(2,small);
+        verticalHeader()->setDefaultSectionSize(small?57:45);
+        horizontalHeader()->setSectionResizeMode(3,small?QHeaderView::Fixed:QHeaderView::ResizeToContents);
+        if(small)setColumnWidth(3,143);
+        emit rows_->headerDataChanged(Qt::Horizontal,0,3);
+        emit rows_->dataChanged(rows_->index(0,0),rows_->index(rows_->rowCount()-1,3));
     }
 };
 }
@@ -264,7 +292,7 @@ void Window::orders(bool queue,bool staff) {
            staff?"Select a record to check its journey, fare and available actions.":"Only journeys booked with this account are shown.");
     auto* searchBar=row(nullptr,0,8);
     auto* filter=new QLineEdit(orderFilter_);filter->setMaxLength(96);filter->setObjectName("orderFilter");
-    filter->setPlaceholderText("Name, booking or ticket number");filter->setAccessibleName("Booking search");
+    filter->setToolTip("Search by any traveller, booking reference or ticket number");filter->setPlaceholderText("Name, ref or ticket");filter->setAccessibleName("Booking search");
     auto* code=new QLineEdit(routeFilter_);code->setMaxLength(12);code->setMaximumWidth(109);code->setObjectName("orderService");
     code->setPlaceholderText("Service");code->setAccessibleName("Service");
     auto* display=combo(queue?QStringList{"All requests","Waiting","Expired","Withdrawn","Closed"}:
@@ -281,6 +309,8 @@ void Window::orders(bool queue,bool staff) {
     searchBar->addWidget(date);searchBar->addWidget(find);searchBar->addWidget(clear);
     body_->addLayout(searchBar);
     auto* summary=row();
+    if(!queue && justIssued_)
+        summary->addWidget(steps(4));
     auto* count=label("","caption");summary->addWidget(count);summary->addStretch();
     auto* affected=new QCheckBox("Needs attention");
     affected->setObjectName("affectedOnly");affected->setChecked(unresolvedOnly_);
@@ -336,8 +366,8 @@ void Window::orders(bool queue,bool staff) {
     }
 
     auto* split=row(nullptr,0,14);
-    auto* grid=new QTableView;
-    grid->setModel(model);grid->setObjectName("orderGrid");
+    auto* grid=new OrderTable(model);
+    grid->setWordWrap(false);grid->setObjectName("orderGrid");
     grid->setSelectionMode(QAbstractItemView::SingleSelection);grid->setSelectionBehavior(QAbstractItemView::SelectRows);
     grid->setEditTriggers(QAbstractItemView::NoEditTriggers);
     grid->setShowGrid(false);grid->verticalHeader()->hide();grid->verticalHeader()->setDefaultSectionSize(45);
@@ -345,7 +375,7 @@ void Window::orders(bool queue,bool staff) {
     grid->horizontalHeader()->setSectionResizeMode(1,QHeaderView::Stretch);
     grid->horizontalHeader()->setMinimumSectionSize(76);
     grid->horizontalHeader()->setDefaultAlignment(Qt::AlignLeft|Qt::AlignVCenter);
-    grid->setMinimumHeight(409);grid->setMinimumWidth(276);
+    grid->setMinimumHeight(386);grid->setMinimumWidth(254);
     auto* detail=column(nullptr,0,0);
     split->addWidget(grid,5);split->addLayout(detail,5);body_->addLayout(split);
     connect(grid->selectionModel(),&QItemSelectionModel::currentRowChanged,grid,[=](const QModelIndex& current){

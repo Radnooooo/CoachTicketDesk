@@ -6,8 +6,8 @@
 namespace coach {
 struct AccountInfo {
     QString name;
-    Role role;
-    bool enabled;
+    Role role=Role::Passenger;
+    bool enabled=false;
 };
 QString roleTitle(Role role);
 

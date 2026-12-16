@@ -4,14 +4,15 @@
 #include <QPainter>
 #include <QPdfWriter>
 #include <QSaveFile>
+#include <algorithm>
 
 namespace ui {
 // One boarding document per traveller per coach. Codes are resolved by
 // the local ticket register. A printed page never authorizes boarding by itself.
 void exportTicket(const State& state, int id, Minute now, const QString& path) {
     const auto& o=state.order(id);
-    require(o.status==Status::Confirmed && state.depart(o.trip.back())>now,
-            "Only a current confirmed booking can be exported.");
+    const auto usable=currentPasses(state,o,now);
+    require(!usable.empty(),"No active boarding passes. Check the departure or replace the connection.");
     require(path.endsWith(".pdf",Qt::CaseInsensitive),"Use a file with a .pdf extension.");
     QSaveFile output(path);
     require(output.open(QIODevice::WriteOnly),"Cannot open this destination for writing.");
@@ -26,10 +27,11 @@ void exportTicket(const State& state, int id, Minute now, const QString& path) {
         require(p.isActive(),"Could not create the PDF.");
         p.scale(pdf.width()/720.0,pdf.height()/692.0);
         const QColor ink("#102f33"), accent("#087868"), muted("#486565");
+        constexpr auto left=Qt::AlignLeft|Qt::AlignVCenter;
         auto text=[&](const QString& value,QRect rect,int size,QColor color,bool bold=false,
-                      Qt::Alignment align=Qt::AlignLeft|Qt::AlignVCenter) {
+                      Qt::Alignment align={}) {
             QFont font=p.font();font.setBold(bold);
-            const int flags=int(align)|int(Qt::TextWrapAnywhere);
+            const int flags=int(align?align:left)|int(Qt::TextWrapAnywhere);
             do{font.setPixelSize(size--);p.setFont(font);}
             while(size>9 && p.boundingRect(rect,flags,value).height()>rect.height());
             p.setPen(color);p.drawText(rect,flags,value);
@@ -37,11 +39,12 @@ void exportTicket(const State& state, int id, Minute now, const QString& path) {
         bool first=true;
         for(int j=0;j<int(o.trip.size());++j) {
             const auto& leg=o.trip[j];
-            if(state.depart(leg)<=now)continue;
+            const auto onLeg=std::count_if(usable.begin(),usable.end(),[&](int slot){return slot/o.party==j;});
+            if(!onLeg)continue;
             const auto& stops=state.stops(leg.shift);
             int printed=0;
             for(int i=0;i<o.party;++i) {
-                if(o.riders.at(i).refunded)continue;
+                if(!std::binary_search(usable.begin(),usable.end(),j*o.party+i))continue;
                 ++printed;
                 if(!first)require(pdf.newPage(),"Could not add a ticket page.");
                 first=false;
@@ -50,7 +53,7 @@ void exportTicket(const State& state, int id, Minute now, const QString& path) {
                 p.fillRect(0,0,720,88,ink);
                 text("Coach",QRect(32,9,310,64),36,Qt::white,true);
                 text(ref(id),QRect(396,10,292,38),24,Qt::white,true,Qt::AlignRight|Qt::AlignVCenter);
-                text(QString("Traveller %1 of %2    /    Leg %3 of %4").arg(printed).arg(o.activeCount()).arg(j+1).arg(o.trip.size()),
+                text(QString("Traveller %1 of %2    /    Leg %3 of %4").arg(printed).arg(onLeg).arg(j+1).arg(o.trip.size()),
                      QRect(360,45,328,26),15,QColor("#99e6d2"),true,Qt::AlignRight|Qt::AlignVCenter);
                 text(qs(rider.name),QRect(35,98,490,55),22,ink,true);
                 text(fareTitle(rider.type)+"   ·   "+money(priceFor(state.fare({leg}),rider.type)),QRect(35,155,445,27),16,muted);
@@ -63,7 +66,7 @@ void exportTicket(const State& state, int id, Minute now, const QString& path) {
                     text(dateOf(t).toString("dd MMM yyyy"),QRect(54,y+51,130,25),14,muted);
                     text(qs(stops[pos?leg.to:leg.from].station),QRect(189,y,473,86),23,ink,true);
                 }
-                text("BOARDING PASS",QRect(35,431,350,30),15,accent,true);
+                text(atRisk(state,o)?"FIRST COACH ONLY":"BOARDING PASS",QRect(35,431,350,30),15,accent,true);
                 text("Service  "+qs(state.shift(leg.shift).number),QRect(35,462,407,38),22,ink,true);
                 text(qs(pass.code),QRect(35,507,407,43),22,ink,true);
                 text("Group fare     "+money(state.remaining(o)),QRect(35,567,405,30),17,muted);

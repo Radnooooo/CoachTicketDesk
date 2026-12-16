@@ -6,7 +6,7 @@
 
 namespace ui {
 void Window::checkout() {
-    auto* back = button(returnPage_==Page::Today?"‹   Ticket desk":"‹   Back to journeys","secondary","back");
+    auto* back = button(returnPage_==Page::Today?"‹   Ticket desk":returnPage_==Page::Shifts?"‹   Timetable":"‹   Back to journeys","secondary","back");
     connect(back,&QPushButton::clicked,this,[=]{ navigate(returnPage_); });
     auto* top = row();
     top->addWidget(back);
@@ -20,10 +20,10 @@ void Window::checkout() {
     auto* h = row(nullptr,0,18);
     body_->addLayout(h);
     auto* left = panel();
-    auto* v = column(left,20,12);
+    auto* v = column(left,16,10);
     h->addWidget(left,1,Qt::AlignTop);
     auto* right = panel();
-    auto* summary = column(right,20,13);
+    auto* summary = column(right,16,11);
     h->addWidget(right,1,Qt::AlignTop);
     auto summaryRow=[&](const Trip& t,const QString& description){
         auto* h=row();
@@ -56,7 +56,7 @@ void Window::checkout() {
             type->setCurrentIndex(int(editing_[i].type));
         }
         names.push_back(name);types.push_back(type);
-        line->addWidget(label(QString::number(i+1),"caption"));
+        line->addWidget(tag("P"+QString::number(i+1),"slate"));
         line->addWidget(name,1);line->addWidget(type);passengers->addLayout(line);
         connect(name,&QLineEdit::textChanged,this,[this]{dirty_=true;});
     }
@@ -79,11 +79,30 @@ void Window::checkout() {
         auto* preference = combo({"Sit together","Window seats","Aisle seats","No preference"});
         preference->setObjectName("preference");
         preference->setCurrentIndex(int(preference_));
-        auto* autoPick = button("Recommend seats","secondary","autoPick");
+        auto* autoPick = button("Auto-select","secondary","autoPick");
         auto* bar = row();
         bar->addWidget(field("Preference",preference),4);
         bar->addWidget(autoPick,0,Qt::AlignBottom);
         v->addLayout(bar);
+        // Keep the displayed passenger slot stable on every leg. Choosing an
+        // occupied group seat swaps the two riders rather than ejecting one.
+        auto* assign=combo({});assign->setObjectName("assignTo");
+        assign->setAccessibleName("Traveller to move");
+        for(int i=0;i<query_.party;++i) {
+            auto updateName=[=]{
+                const auto prefix="P"+QString::number(i+1)+"   ";
+                const auto person=names[i]->text().trimmed();
+                assign->setItemText(i,prefix+assign->fontMetrics().elidedText(person.isEmpty()?
+                    names[i]->placeholderText():person,Qt::ElideRight,145));
+            };
+            assign->addItem("");updateName();
+            connect(names[i],&QLineEdit::textChanged,assign,updateName);
+        }
+        if(query_.party>1) {
+            auto* bind=row();
+            bind->addWidget(label("Move traveller","caption"));bind->addWidget(assign,1);
+            v->addLayout(bind);
+        } else {assign->setParent(left);assign->hide();}
         auto* explanation = label("","muted"); explanation->setWordWrap(true);
         auto* advise = row();
         advise->addWidget(explanation,1);
@@ -116,7 +135,7 @@ void Window::checkout() {
         legend->addWidget(tag("Taken","slate"));
         legend->addStretch();
         v->addLayout(legend);
-        std::vector<QLabel*> seatLabels;
+        std::vector<Action> redraw;
         for (int i=0; i<int(trip_.size()); ++i) {
             auto& leg = trip_[i];
             const auto& service = data().shift(leg.shift);
@@ -130,15 +149,15 @@ void Window::checkout() {
             auto* space=column(cabin,9,0);
             auto* coachBody=new QFrame;
             coachBody->setObjectName("coachCabin");
-            auto* seats=column(coachBody,15,12);
+            auto* seats=column(coachBody,10,10);
             auto* front=label("   ENTRY        FRONT        DRIVER   ","frontGlass");
             front->setAlignment(Qt::AlignCenter);seats->addWidget(front);
             space->addWidget(coachBody,0,Qt::AlignHCenter);
             space->addStretch();
             auto* grid = new QGridLayout;
-            grid->setHorizontalSpacing(9);
+            grid->setHorizontalSpacing(6);
             grid->setVerticalSpacing(7);
-            grid->setColumnMinimumWidth(2,30);
+            grid->setColumnMinimumWidth(2,24);
             for (int j=0; j*4<service.capacity; ++j)
                 grid->addWidget(label(QString::number(j+1),"muted"),j,2,Qt::AlignCenter);
             seats->addLayout(grid);
@@ -152,52 +171,62 @@ void Window::checkout() {
             selected->setObjectName("seatSummary"+QString::number(i));
             selected->setWordWrap(true);
             summary->addWidget(selected);
-            seatLabels.push_back(selected);
+            const auto number=qs(service.number);
             auto update = [=]{
-                selected->setText(qs(service.number)+"   ·   "+QString::number(trip_[i].seats.size())+
-                                  "/"+QString::number(query_.party)+" selected     "+seatsText(trip_[i]));
+                const auto& seats=trip_[i].seats;
+                QStringList mapping;
+                for(int j=0;j<int(seats.size());++j) {
+                    mapping<<QString("P%1 → %2").arg(j+1).arg(seats[j]);
+                }
+                selected->setText(number+"     "+(mapping.isEmpty()?"No group available":mapping.join("     ")));
+                for(auto* seat:cabin->findChildren<QPushButton*>()) {
+                    const int n=seat->property("seatNo").toInt();
+                    auto found=std::find(seats.begin(),seats.end(),n);
+                    const bool active=found!=seats.end();
+                    seat->setChecked(active);
+                    const int rider=int(found-seats.begin());
+                    const auto text=active?QString("P%1 · Seat %2").arg(rider+1).arg(n):"Seat "+QString::number(n);
+                    seat->setAccessibleName(number+"   "+text);
+                    seat->setToolTip(active?text:seat->isEnabled()?"Assign this seat":"Occupied on part of this journey");
+                    seat->setText(active && query_.party>1?QString("%1 · P%2").arg(n).arg(rider+1):QString::number(n));
+                }
             };
+            redraw.push_back(update);
             for (int n = 1; n<=service.capacity; ++n) {
                 auto* seat = button(QString::number(n),"seat",QString("seat_%1_%2").arg(i).arg(n));
                 seat->setCheckable(true);
-                seat->setFixedSize(45,37);
+                seat->setProperty("seatNo",n);
+                seat->setFixedSize(query_.party>1?52:46,36);
                 seat->setEnabled(std::find(free.begin(),free.end(),n)!=free.end());
                 seat->setAccessibleName("Seat "+QString::number(n)+" on "+qs(service.number));
                 seat->setToolTip(seat->isEnabled()?"Available for your whole segment":"Occupied on part of this journey");
                 const int c = (n-1)%4;
                 grid->addWidget(seat,(n-1)/4,c + (c>=2 ? 1 : 0));
-                connect(seat,&QPushButton::clicked,this,[=](bool checked){
-                    auto& chosen = trip_[i].seats;
-                    if (checked) {
-                        if (int(chosen.size()) >= query_.party) {
-                            const int old = chosen.front();
-                            chosen.erase(chosen.begin());
-                            cabin->findChild<QPushButton*>(QString("seat_%1_%2").arg(i).arg(old))->setChecked(false);
-                        }
-                        chosen.push_back(n);
-                    } else chosen.erase(std::remove(chosen.begin(),chosen.end(),n),chosen.end());
+                connect(seat,&QPushButton::clicked,this,[=]{
+                    auto& chosen=trip_[i].seats;
+                    const int target=assign->currentIndex();
+                    if(target<0 || int(chosen.size())!=query_.party) {update();return;}
+                    auto position=std::find(chosen.begin(),chosen.end(),n);
+                    if(position!=chosen.end())std::iter_swap(position,chosen.begin()+target);
+                    else chosen[target]=n;
                     dirty_=true;update();checkGroup();
                 });
             }
         }
         auto applySeats = [=](bool keep){
             preference_ = Preference(preference->currentIndex());
-            explanation->setText("Select any free seat to change the recommendation.");
+            explanation->setText(query_.party>1?"Choose a free seat to move this traveller, or a selected seat to swap.":
+                                                        "Choose any available seat on each coach.");
             for (int i = 0; i<int(trip_.size()); ++i) {
                 auto& l = trip_[i];
                 auto free = keep && !l.seats.empty() ? l.seats :
                             recommendSeats(data(),l,query_.party,strategy_,preference_);
                 l.seats = free;
-                for (int n=1; n<=data().shift(l.shift).capacity; ++n) {
-                    auto* seat = tabs->findChild<QPushButton*>(QString("seat_%1_%2").arg(i).arg(n));
-                    seat->setChecked(std::find(free.begin(),free.end(),n)!=free.end());
-                }
-                seatLabels[i]->setText(qs(data().shift(l.shift).number)+"   ·   "+QString::number(free.size())+
-                                       "/"+QString::number(query_.party)+" selected     "+seatsText(l));
+                redraw[i]();
             }
             checkGroup();
         };
-        auto recommend=[=]{applySeats(false);};
+        auto recommend=[=]{dirty_=true;applySeats(false);};
         connect(autoPick,&QPushButton::clicked,this,recommend);
         connect(preference,&QComboBox::activated,this,recommend);
         applySeats(!editing_.empty());

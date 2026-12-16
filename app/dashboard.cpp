@@ -36,13 +36,13 @@ QProgressBar* bar(int seats,int capacity) {
 void Window::dashboard() {
     const auto daily = report(data(),at(reportDay_),now_());
     header("Operations overview","Daily performance by service departure date.");
-    const auto open = std::count_if(data().orders.begin(),data().orders.end(),[](const auto& o){
-        return o.status==Status::Disrupted;
+    const auto open = std::count_if(data().orders.begin(),data().orders.end(),[&](const auto& o){
+        return o.status==Status::Disrupted || (o.status==Status::Confirmed && (atRisk(data(),o) || !fitsPartner(data(),o,o.trip)));
     });
     if (open) {
-        auto* alert = button(QString("Review disrupted bookings (%1)   →").arg(open),"danger","reviewDisrupted");
+        auto* alert = button(QString("Review affected bookings (%1)   →").arg(open),"danger","reviewDisrupted");
         connect(alert,&QPushButton::clicked,this,[=]{
-            orderFilter_.clear(); unresolvedOnly_=true; showPage(Page::Orders);
+            orderFilter_.clear();routeFilter_.clear();orderDay_=QDate();orderStatus_=0;selectedOrder_=0;unresolvedOnly_=true; showPage(Page::Orders);
         });
         body_->addWidget(alert);
     }

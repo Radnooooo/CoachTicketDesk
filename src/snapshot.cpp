@@ -119,4 +119,22 @@ State starter(const std::string& network,Minute midnight,bool examples) {
     s.validate();
     return s;
 }
+State practiceDesk(State example,Minute now) {
+    // Two reproducible exercises at any time of day. This copy is never saved
+    // to the user's data folder, even when a real desk is already configured.
+    for(auto& o:example.orders)if(o.name=="Alex")o.owner="Alex";
+    Desk manager(std::move(example),[](const State&){},{Role::Manager,"practice",true});
+    const auto tomorrow=(now/day+1)*day;
+    const int gate=manager.schedule({0,"D01","EXPRESS",now+30,12},now);
+    manager.schedule({0,"N26","NORTH",tomorrow+730,24},now);
+    Desk passenger(manager.data(),[](const State&){},{Role::Passenger,"Alex",true});
+    passenger.buy({{gate,0,1,{}}},2,"Alex",now);
+    int first=0,second=0;
+    for(const auto& s:passenger.data().shifts)if(s.start/day==tomorrow/day) {
+        if(s.number=="T14")first=s.id;
+        if(s.number=="N25")second=s.id;
+    }
+    passenger.buy({{first,0,2,{}},{second,0,1,{}}},1,"Alex",now);
+    return passenger.data();
+}
 } // namespace coach

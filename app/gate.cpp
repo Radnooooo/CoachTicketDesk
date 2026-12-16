@@ -5,7 +5,8 @@
 
 namespace ui {
 void Window::gate() {
-    header("Check-in","Choose the departure, then scan a ticket or check in a traveller from the list.");
+    header("Check-in",user().practice?"Try D01. Select Check in on a row, or enter the number shown on a boarding pass.":
+           "Choose the departure, then scan a ticket or check in a traveller from the list.");
     auto* toolbar=row();
     auto* dayPicker=dateEdit(gateDay_);dayPicker->setDisplayFormat("ddd dd MMM yyyy");dayPicker->setCalendarPopup(true);
     dayPicker->setObjectName("gateDay");toolbar->addWidget(field("Service start date",dayPicker));
@@ -49,8 +50,8 @@ void Window::gate() {
     QTimer::singleShot(0,input,[input]{input->setFocus();});
     auto* totals=label("","heading");body_->addWidget(totals);
     auto* grid=table({"Seat","Traveller","Boarding stop","Departure","Booking","Status","Action"},0,1);
-    grid->horizontalHeader()->setSectionResizeMode(6,QHeaderView::Fixed);grid->setColumnWidth(6,110);
-    grid->setObjectName("manifest");grid->setMinimumHeight(332);body_->addWidget(grid);
+    grid->horizontalHeader()->setSectionResizeMode(6,QHeaderView::Fixed);grid->setColumnWidth(6,122);
+    grid->setObjectName("manifest");grid->setMinimumHeight(std::clamp(height()-334,300,560));body_->addWidget(grid);
     auto update=[=]{
         int checks=0;
         grid->setRowCount(0);
@@ -64,14 +65,16 @@ void Window::gate() {
                     const auto& p=o.passes.at(j*o.party+i);
                     const int row=grid->rowCount();grid->insertRow(row);
                     const auto status=p.checked?"In  "+timeText(p.checked):dep<=now_()?QString("No-show"):dep-60>now_()?QString("Not open"):QString("Expected");
-                    const bool connection=j && (!o.passes.at(i).checked || data().arrive(o.trip.front())>now_());
+                    const bool risk=j && atRisk(data(),o);
+                    const bool connection=j && (risk || !o.passes.at(i).checked || data().arrive(o.trip.front())>now_());
                     if(p.checked)++checks;
                     cells(grid,row,{QString::number(leg.seats.at(i)),qs(o.riders.at(i).name),qs(data().stops(leg.shift).at(leg.from).station),
-                                   dateOf(dep).toString("dd MMM ")+timeText(dep),ref(o.id),connection && !p.checked && dep>now_()?"Awaiting transfer":status});
+                                   dateOf(dep).toString("dd MMM ")+timeText(dep),ref(o.id),connection && !p.checked && dep>now_()?(risk?"At risk":"Awaiting transfer"):status});
                     if(dep<=now_() || (!p.checked && (dep-60>now_() || connection)))continue;
                     const bool undo=p.checked!=0;
                     auto* action=button(undo?"Undo":"Check in",undo?"secondary":"primary",
                                          QString(undo?"undo_%1_%2":"board_%1_%2").arg(o.id).arg(i));
+                    action->setProperty("manifestAction",true);
                     action->setAccessibleName(action->text()+" "+qs(o.riders[i].name));
                     auto* cell=new QWidget;
                     ui::row(cell,5)->addWidget(action);

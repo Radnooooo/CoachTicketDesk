@@ -35,7 +35,9 @@ void Window::showResult(int id,const QString& message) {
     selectedOrder_=id;orderDay_=QDate();orderStatus_=0;orderFilter_.clear();routeFilter_.clear();unresolvedOnly_=false;
     const bool waiting=order.status==Status::Waiting;
     auto where=user().staff()?(waiting?Page::Standby:Page::Orders):(waiting?Page::Queue:Page::Bookings);
+    justIssued_=page_==Page::Review && order.status==Status::Confirmed;
     showPage(where,message);
+    justIssued_=false;
 }
 void Window::review() {
     auto o=desk_.view(selectedOrder_);
@@ -130,13 +132,14 @@ void Window::ticketBook(int id) {
     auto* v=column(&d,20,9);
     auto* top=row();top->addWidget(label("Boarding pass","heading"));top->addStretch();top->addWidget(tag(ref(id)));v->addLayout(top);
     QStringList entries;
-    std::vector<int> slotsByRow;
-    for(size_t j=0;j<o.trip.size();++j)for(int i=0;i<o.party;++i) {
-        if(o.riders[i].refunded)continue;
-        const auto& l=o.trip[j];
-        slotsByRow.push_back(int(j)*o.party+i);
+    const auto slotsByRow=currentPasses(data(),o,now_());
+    if(slotsByRow.empty()){notifyError(Error("No current boarding passes. Check the order status."));return;}
+    for(const int slot:slotsByRow) {
+        const auto& l=o.trip[slot/o.party];
+        const int i=slot%o.party;
         entries<<qs(data().shift(l.shift).number)+"    /    "+qs(o.riders.at(i).name)+"    /    Seat "+QString::number(l.seats.at(i));
     }
+    if(atRisk(data(),o))v->addWidget(label("First coach only. Replace the connection.","callout"));
     auto* select=combo(entries);select->setObjectName("passList");select->setAccessibleName("Traveller and coach");v->addWidget(select);
     auto* title=label("","strong");title->setWordWrap(true);title->setMaximumWidth(395);
     auto* times=label("","caption");v->addWidget(title);v->addWidget(times);
@@ -148,11 +151,16 @@ void Window::ticketBook(int id) {
         const auto& p=o.passes.at(i);
         title->setText(endpoints(data(),{l}));
         times->setText(dateText(data().depart(l))+"    "+timeText(data().depart(l))+" → "+timeText(data().arrive(l)));
+        const auto usable=currentPasses(data(),o,now_());
+        if(std::find(usable.begin(),usable.end(),i)==usable.end()) {
+            qr->clear();code->clear();checked->setText("No longer valid for boarding");return;
+        }
         qr->setPixmap(QPixmap::fromImage(ticketSymbol(p.code,7)));
         code->setText(qs(p.code));
         checked->setText(p.checked?"Checked in at "+timeText(p.checked):data().depart(l)<=now_()?"Departed":"Local simulation · not valid for travel");
     };
     refresh();connect(select,&QComboBox::currentIndexChanged,&d,refresh);
+    for(const auto& leg:o.trip)onDeparture(&d,data().depart(leg),refresh);
     auto* close=button("Close","secondary","closePass");v->addWidget(close);
     connect(close,&QPushButton::clicked,&d,&QDialog::accept);d.exec();
 }

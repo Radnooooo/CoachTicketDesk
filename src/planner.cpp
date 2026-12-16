@@ -9,15 +9,37 @@ bool overlaps(const Leg& a, const Leg& b) {
     return a.shift == b.shift && a.from < b.to && b.from < a.to;
 }
 
-int booked(const State& state, int shiftId, int segment) {
-    int count = 0;
-    for (const auto& order : state.orders) {
-        if (!order.occupied()) continue;
-        for (const auto& l : order.trip)
-            if (l.shift == shiftId && l.from <= segment && l.to > segment)
-                count += order.activeCount();
+namespace {
+// A hold blocks a seat but is not a sale. Adjacent journeys can reuse that
+// seat, so summing all tickets on a coach would overstate its busiest load.
+std::vector<SeatLoad> sections(const State& state,int shiftId) {
+    std::vector<SeatLoad> result(state.stops(shiftId).size()-1);
+    for(const auto& order:state.orders) {
+        if(!order.occupied())continue;
+        for(const auto& l:order.trip)if(l.shift==shiftId) {
+            const int people=order.activeCount();
+            for(int i=l.from;i<l.to;++i) {
+                auto& load=result.at(i);
+                load.occupied+=people;
+                if(order.status==Status::Confirmed)load.sold+=people;
+            }
+        }
     }
-    return count;
+    return result;
+}
+} // namespace
+SeatLoad peakLoad(const State& state,int shiftId) {
+    SeatLoad peak;
+    for(const auto& part:sections(state,shiftId)) {
+        peak.sold=std::max(peak.sold,part.sold);
+        peak.occupied=std::max(peak.occupied,part.occupied);
+    }
+    return peak;
+}
+int booked(const State& state,int shiftId,int segment) {
+    auto parts=sections(state,shiftId);
+    require(segment>=0 && segment<int(parts.size()),"Invalid route section.");
+    return parts[segment].sold;
 }
 
 std::string statusText(const Shift& s, Minute now) {

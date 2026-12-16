@@ -35,7 +35,7 @@ struct PeriodReport {
 PeriodReport periodReport(const State&,Minute first,Minute last,Minute now);
 struct Takings {
     std::string actor;
-    Method method;
+    Method method=Method::None;
     std::int64_t in=0,out=0;
 };
 std::vector<Takings> reconcile(const std::vector<Log>& entries);

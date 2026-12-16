@@ -28,6 +28,16 @@ if(NOT before STREQUAL after)
 endif()
 run_menu("${signin}3\n5\n4\nAl\n1\nBea\n1\nChris\n2\nDan\n3\ny\n3\n5\n1\nEvan\n1\ny\n0\n0\n"
   "Order 1  Confirmed" "Order 2  Waiting" "Queue position: 1")
-run_menu("${signin}5\n1\ny\n4\n0\n0\n" "1 groups promoted" "Order 2  Confirmed")
+run_menu("${signin}5\n1\nP2\ny\n4\n0\n0\n" "Refund Bea" "1 groups promoted" "Order 1  Confirmed  Al x3" "Order 2  Confirmed")
+run_menu("${signin}5\n1\ny\n4\n0\n0\n" "0 groups promoted" "Order 2  Confirmed")
 run_menu("${signin}4\n0\n0\n" "Order 1  Refunded" "Order 2  Confirmed")
+# Use tomorrow so this also works on a weekend, a month boundary or New Year's Eve.
+run_menu("${signin}10\n6\nCOAST\nZ93\n\n10:00\n12\n\n1\ny\n2\nZ93\n0\n0\n"
+  "Conflicts: 0" "1 services added." "Z93")
+file(SHA256 "${folder}/desk/desk.json" before)
+run_menu("${signin}10\n6\nCOAST\nZ93\n\n10:00\n12\n\n1\n0\n0\n" "Conflicts: 1" "No services added.")
+file(SHA256 "${folder}/desk/desk.json" after)
+if(NOT before STREQUAL after)
+  message(FATAL_ERROR "Rejected batch changed the desk snapshot")
+endif()
 file(REMOVE_RECURSE "${folder}")

@@ -6,6 +6,7 @@ namespace coach {
 State parseSnapshot(const std::string& bytes,Minute offset=0);
 std::string snapshot(const State&);
 State starter(const std::string& network,Minute midnight,bool examples);
+State practiceDesk(State example,Minute now);
 std::string protectCsv(std::string value);
 std::string shiftsCsv(const State&);
 std::string queueCsv(const State&);
