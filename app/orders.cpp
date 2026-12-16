@@ -40,7 +40,7 @@ QWidget* Window::bookingDetail(int id) {
     const auto end=data().arrive(o.trip.back());
     const auto extra=dateOf(start).daysTo(dateOf(end));
     auto* info=label(dateText(start)+"    "+timeText(start)+" → "+timeText(end)+
-                     (extra?QString(" +%1").arg(extra):"")+"\\n"+codes.join(" + "),"caption");
+                     (extra?QString(" +%1").arg(extra):"")+"\n"+codes.join(" + "),"caption");
     info->setWordWrap(true);
     auto* timing=row();timing->addWidget(info,1);timing->addWidget(trail);v->addLayout(timing);
     if(risk || clash) {

@@ -74,7 +74,7 @@ void migrateRiders(Order& o) {
         for(int i=1;i<o.party;++i)o.riders.push_back({"Guest "+std::to_string(i+1)});
     }
     if(issued(o) && o.passes.empty()) {
-        // Deterministic references keep v1–5 PDFs reproducible until the next write.
+        // Pre-v4 snapshots had no individual passes. Keep their references stable.
         for(size_t i=0;i<o.trip.size()*size_t(o.party);++i)
             o.passes.push_back({"L-"+std::to_string(o.id)+"-"+std::to_string(i+1)});
     }
@@ -115,6 +115,9 @@ void validateSales(const State& s) {
             if(i>=size_t(o.party))require(o.passes.at(i-o.party).checked!=0,"Missing first boarding.");
         }
     }
+    // Do not double-count a replayed charge or refund on backup import.
+    // Legacy tickets can have no sale event, but never two for one order.
+    std::set<int> sales,returns,exchanges;
     for(const auto& e:s.log) {
         require(e.when>0 && e.when<100000000 && !e.actor.empty() && e.actor.size()<=96 &&
             e.kind>=Activity::Hold && e.kind<=Activity::Delay && e.method>=Method::None && e.method<=Method::Standby &&
@@ -126,12 +129,18 @@ void validateSales(const State& s) {
             const auto& o=s.order(e.order);
             require(refunds.erase({o.id,e.rider})==1 && e.method!=Method::None &&
                     e.amount==-s.groupFare(o.trip,{o.riders.at(e.rider)}),"Invalid partial refund.");
-        } else if(e.kind==Activity::Sale || e.kind==Activity::Promotion)
-            require(e.amount==s.total(s.order(e.order)) && e.method!=Method::None,"Invalid simulated sale.");
-        else if(e.kind==Activity::Refund)require(e.amount==-s.remaining(s.order(e.order)) && e.method!=Method::None,"Invalid simulated refund.");
-        else if(e.kind==Activity::Exchange) {
+        } else if(e.kind==Activity::Sale || e.kind==Activity::Promotion) {
+            const auto& o=s.order(e.order);
+            require(sales.insert(o.id).second && issued(o) && o.promoted==(e.kind==Activity::Promotion) &&
+                    e.amount==s.total(o) && e.method!=Method::None,"Invalid simulated sale.");
+        } else if(e.kind==Activity::Refund) {
+            const auto& o=s.order(e.order);
+            require(returns.insert(o.id).second && o.status==Status::Refunded &&
+                    e.amount==-s.remaining(o) && e.method!=Method::None,"Invalid simulated refund.");
+        } else if(e.kind==Activity::Exchange) {
             const auto& original=s.order(e.order);
-            require(e.amount==s.total(s.order(original.replacement))-s.remaining(original),"Invalid fare adjustment.");
+            require(exchanges.insert(original.id).second && original.status==Status::Rebooked &&
+                    e.amount==s.total(s.order(original.replacement))-s.remaining(original),"Invalid fare adjustment.");
         } else require(e.amount==0 && e.method==Method::None,"Unexpected monetary adjustment.");
     }
     require(refunds.empty(),"Missing passenger refund history.");

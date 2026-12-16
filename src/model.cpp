@@ -139,6 +139,7 @@ void State::validate() const {
     for (const auto& o : orders) {
         require(o.id > lastId && o.id <= 100000000, "Invalid or duplicate order ID.");
         lastId = o.id;
+        require(o.status>=Status::Confirmed && o.status<=Status::Voided,"Unknown order state.");
         require(o.owner.empty() || validLabel(o.owner), "Invalid owner.");
         require(validLabel(o.name), "Enter a passenger name of up to 96 UTF-8 bytes.");
         require(o.created > 0, "Invalid order time.");
@@ -156,7 +157,8 @@ void State::validate() const {
                     std::equal(people.begin(),people.end(),next.riders.begin(),[](const Rider& a,const Rider& b){
                         return a.name==b.name && a.type==b.type;
                     }) &&
-                    next.status!=Status::Waiting && next.status!=Status::Closed && next.status!=Status::Withdrawn &&
+                    (next.status==Status::Confirmed || next.status==Status::Refunded ||
+                     next.status==Status::Rebooked || next.status==Status::Disrupted) &&
                     replacements.insert(next.id).second, "Invalid replacement order.");
             validateTrip(*this,next.trip,next.created,next.party,true);
             require(sameEndpoints(*this,o.trip,next.trip),"A replacement must preserve the original journey.");
