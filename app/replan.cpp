@@ -32,16 +32,17 @@ void Window::cancelService(int id) {
 
 void Window::replan(int id) {
     const auto original = desk_.view(id);
-    const auto trips = alternatives(data(),id,now_());
-    if (trips.empty()) {
-        notifyError(Error("No replacement fits this group on the travel day or the next day. You can still issue a full refund."));
-        return;
-    }
+    const auto inventory=exchangeInventory(data(),id);
+    const auto people=original.travelling();
+    const auto baseline=std::max(now_(),data().depart(original.trip.front()));
+    auto* date=dateEdit(dateOf(baseline));date->setMinimumDate(dateOf(now_()));
+    date->setObjectName("exchangeDate");
+    std::vector<Trip> trips;
     auto* choices=table({"Depart","Arrive","Service","Journey","Group fare"},0,3);
     choices->setObjectName("replacements");choices->setMinimumSize(665,164);choices->setMaximumHeight(185);
     choices->verticalHeader()->setDefaultSectionSize(42);
     choices->setSelectionMode(QAbstractItemView::SingleSelection);
-    const auto before=data().total(original);
+    const auto before=data().remaining(original);
     const auto first=data().depart(original.trip.front());
     const auto arrival=data().arrive(original.trip.back());
     auto* fare=label({},"strong");fare->setObjectName("priceChange");
@@ -49,24 +50,33 @@ void Window::replan(int id) {
     auto* method=combo({"Simulated cash","Simulated card"});
     method->setMinimumWidth(173);
     auto* approve=new QCheckBox;approve->setObjectName("approveChange");
-    for(const auto& t:trips) {
-        const int r=choices->rowCount();choices->insertRow(r);
-        const auto boarding=data().depart(t.front()), end=data().arrive(t.back());
-        QStringList codes;for(const auto& l:t)codes<<qs(data().shift(l.shift).number);
-        const auto change=t.size()==1?"Direct":"Via "+qs(data().stops(t.front().shift).at(t.front().to).station);
-        cells(choices,r,{dateOf(boarding).toString("dd MMM ")+timeText(boarding),
-                timeText(end)+(dateOf(end)==dateOf(boarding)?"":"  +"+QString::number(dateOf(boarding).daysTo(dateOf(end)))),
-                codes.join(" + "),change,money(data().groupFare(t,original.riders))});
-    }
+    auto populate=[&]{
+        choices->setRowCount(0);
+        trips=alternatives(data(),id,now_(),at(date->date()));
+        approve->setChecked(false);
+        approve->setEnabled(!trips.empty());
+        fare->setText(trips.empty()?"No suitable services. Choose another date.":"");
+        seats->clear();
+        for(const auto& t:trips) {
+            const int r=choices->rowCount();choices->insertRow(r);
+            const auto boarding=data().depart(t.front()), end=data().arrive(t.back());
+            QStringList codes;for(const auto& l:t)codes<<qs(data().shift(l.shift).number);
+            const auto change=t.size()==1?"Direct":"Via "+qs(data().stops(t.front().shift).at(t.front().to).station);
+            cells(choices,r,{dateOf(boarding).toString("dd MMM ")+timeText(boarding),
+                    timeText(end)+(dateOf(end)==dateOf(boarding)?"":"  +"+QString::number(dateOf(boarding).daysTo(dateOf(end)))),
+                    codes.join(" + "),change,money(data().groupFare(t,people))});
+        }
+        if(!trips.empty())choices->setCurrentCell(0,0);
+    };
     auto refresh=[&]{
         const auto index=choices->currentRow();if(index<0)return;
         const auto& trip=trips.at(index);
-        const auto after=data().groupFare(trip,original.riders);
+        const auto after=data().groupFare(trip,people);
         const auto delta=after-before;
         QStringList details;
         for(const auto& l:trip) {
             auto assigned=l;
-            assigned.seats=recommendSeats(data(),l,original.party,Strategy::LowFragmentation,Preference::Together);
+            assigned.seats=recommendSeats(inventory,l,original.activeCount(),Strategy::LowFragmentation,Preference::Together);
             details<<qs(data().shift(l.shift).number)+" seats "+seatsText(assigned);
         }
         const auto change=data().arrive(trip.back())-arrival;
@@ -80,11 +90,13 @@ void Window::replan(int id) {
         approve->setText(delta==0?"Void the original and reissue all tickets":
                             "Record the simulated "+QString(delta<0?"refund of ":"extra fare of ")+money(std::abs(delta))+" and void the original tickets");
     };
-    formDialog(this,"Replace "+ref(id)+"    ·    "+QString::number(original.party)+" travellers","Record && reissue",
+    formDialog(this,"Replace "+ref(id)+"    ·    "+QString::number(original.activeCount())+" travellers","Record && reissue",
         [&](QVBoxLayout* v){
             auto* old=label(endpoints(data(),original.trip),"strong");old->setMaximumWidth(665);old->setWordWrap(true);v->addWidget(old);
             v->addWidget(label(dateText(first)+"    ·    "+qs(data().shift(original.trip.front().shift).number)+
-                         "    "+timeText(first)+" → "+timeText(arrival)+"     /     Cancelled","callout"));
+                         "    "+timeText(first)+" → "+timeText(arrival)+(original.status==Status::Disrupted?"     /     Cancelled":"     /     Current tickets"),"callout"));
+            auto* dates=row();dates->addWidget(label("New travel date","caption"));dates->addWidget(date);dates->addStretch();
+            v->addLayout(dates);
             v->addWidget(choices);v->addWidget(seats);v->addWidget(fare);
             auto* summary=row();
             if(user().staff())summary->addWidget(method);
@@ -92,7 +104,8 @@ void Window::replan(int id) {
             summary->addWidget(label("Simulation only. No money moves.","muted"),1);v->addLayout(summary);
             v->addWidget(approve);
             connect(choices,&QTableWidget::itemSelectionChanged,choices,refresh);
-            choices->setCurrentCell(0,0);refresh();
+            connect(date,&QDateEdit::dateChanged,choices,populate);
+            populate();refresh();
         },[&]{
             require(choices->currentRow()>=0 && approve->isChecked(),"Select a replacement and confirm the adjustment.");
             const int newId=desk_.rebook(id,trips.at(choices->currentRow()),now_(),method->currentIndex()?Method::Card:Method::Cash);

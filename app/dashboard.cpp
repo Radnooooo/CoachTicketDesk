@@ -1,5 +1,6 @@
 // Render live occupancy and run capacity previews on an isolated copy of the inventory.
 #include "ui.hpp"
+#include <QHeaderView>
 #include <QTimer>
 #include <QFileDialog>
 #include <QProgressBar>
@@ -56,6 +57,9 @@ void Window::dashboard() {
     auto* add = button("Add service","primary","newService");
     exportButton->setEnabled(!daily.services.empty());
     tools->addWidget(dayInput); tools->addWidget(today); tools->addStretch();
+    auto* compare=button("Date range","secondary","dateRange");
+    tools->addWidget(compare);
+    connect(compare,&QPushButton::clicked,this,[this]{periodDialog();});
     tools->addWidget(exportButton); tools->addWidget(add);
     body_->addLayout(tools);
     connect(today,&QPushButton::clicked,this,[=]{ dayInput->setDate(dateOf(now_())); });
@@ -201,5 +205,63 @@ void Window::dashboard() {
         split->addWidget(services,1); split->addWidget(detail,1);
         body_->addLayout(split);
     }
+}
+void Window::periodDialog() {
+    QDialog d(this);d.setWindowTitle("Operating report");d.resize(870,602);
+    auto* v=column(&d,18,10);
+    v->addWidget(label("Operating report","heading"));
+    auto* range=row();
+    auto* first=dateEdit(reportDay_.addDays(-6));first->setObjectName("rangeFirst");
+    auto* last=dateEdit(reportDay_);last->setObjectName("rangeLast");
+    auto* week=button("7 days","secondary","lastWeek");
+    auto* month=button("30 days","secondary","lastMonth");
+    auto* apply=button("Apply","primary","applyRange");
+    range->addWidget(field("From",first),1);range->addWidget(field("Through",last),1);
+    for(auto* b:{week,month,apply})range->addWidget(b,0,Qt::AlignBottom);
+    v->addLayout(range);
+    auto* summary=label("","strong");summary->setObjectName("rangeTotals");summary->setWordWrap(true);v->addWidget(summary);
+    auto* grid=table({"Date","Boardings","Load","Fares","Refund rate","No-show","Net entries"},0,2);
+    grid->setObjectName("trends");grid->setMinimumHeight(200);grid->verticalHeader()->setDefaultSectionSize(39);
+    grid->horizontalHeader()->setMinimumSectionSize(90);
+    auto* ranking=label("","caption");ranking->setWordWrap(true);
+    v->addWidget(grid,1);v->addWidget(ranking);
+    auto* notes=label("Load counts occupied seat segments. Fares follow the coach start date. Refund rate uses refunded and active passenger legs. No-show covers past boarding stops. Net entries use the transaction date.","muted");
+    notes->setWordWrap(true);v->addWidget(notes);
+    auto* close=button("Done","secondary","closeRange");v->addWidget(close,0,Qt::AlignRight);
+    auto percent=[](std::int64_t n,std::int64_t total){
+        return total?QString::number(100.0*double(n)/double(total),'f',1)+"%":QString("—");
+    };
+    auto refresh=[&]{
+        grid->setRowCount(0);ranking->clear();
+        try {
+            const auto report=periodReport(data(),at(first->date()),at(last->date()),now_());
+            const auto& a=report.total;
+            summary->setText(QString("%1 days    ·    Fares %2    ·    Load %3    ·    Collected %4    ·    Returned %5")
+                  .arg(report.days.size()).arg(money(a.fares),percent(a.occupied,a.offered),money(a.collected),money(a.returned)));
+            for(const auto& daily:report.days) {
+                const auto i=grid->rowCount();grid->insertRow(i);
+                const auto net=daily.collected-daily.returned;
+                cells(grid,i,{dateOf(daily.date).toString("dd MMM yy"),QString::number(daily.active),"",money(daily.fares),
+                       percent(daily.refunded,daily.refunded+daily.active),percent(daily.missed,daily.due),
+                       net<0?"−"+money(-net):money(net)});
+                auto* bar=new QProgressBar;
+                bar->setRange(0,1000);
+                bar->setValue(daily.offered?int(1000*daily.occupied/daily.offered):0);
+                bar->setFormat(percent(daily.occupied,daily.offered));bar->setAlignment(Qt::AlignCenter);
+                bar->setStyleSheet("QProgressBar {background:#edf2f2;border:none;color:#173535;} QProgressBar::chunk {background:#9ddfcd;}");
+                auto* wrapper=new QWidget;row(wrapper,5)->addWidget(bar);grid->setCellWidget(i,2,wrapper);
+            }
+            QStringList routes;
+            for(const auto& r:report.routes)if(routes.size()<3)routes<<qs(r.route)+"   "+QString::number(r.boardings);
+            ranking->setText(routes.empty()?"No active bookings.":"Most boardings    ·    "+routes.join("      /      "));
+        }catch(const Error& e){summary->setText(QString::fromUtf8(e.what()));}
+    };
+    auto reset=[&]{grid->setRowCount(0);ranking->clear();summary->setText("Select Apply to refresh the report.");};
+    connect(first,&QDateEdit::dateChanged,&d,reset);connect(last,&QDateEdit::dateChanged,&d,reset);
+    connect(apply,&QPushButton::clicked,&d,refresh);
+    connect(week,&QPushButton::clicked,&d,[&]{first->setDate(last->date().addDays(-6));refresh();});
+    connect(month,&QPushButton::clicked,&d,[&]{first->setDate(last->date().addDays(-29));refresh();});
+    connect(close,&QPushButton::clicked,&d,&QDialog::accept);
+    refresh();d.exec();
 }
 } // namespace ui

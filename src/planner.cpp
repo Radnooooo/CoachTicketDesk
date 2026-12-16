@@ -15,7 +15,7 @@ int booked(const State& state, int shiftId, int segment) {
         if (!order.occupied()) continue;
         for (const auto& l : order.trip)
             if (l.shift == shiftId && l.from <= segment && l.to > segment)
-                count += order.party;
+                count += order.activeCount();
     }
     return count;
 }
@@ -37,7 +37,9 @@ std::vector<int> available(const State& state, const Leg& request, Strategy stra
         if (!order.occupied()) continue;
         for (const auto& other : order.trip) {
             if (other.shift != request.shift) continue;
-            for (int seat : other.seats) {
+            for (size_t i=0;i<other.seats.size();++i) {
+                if(i<order.riders.size() && order.riders[i].refunded)continue;
+                const int seat=other.seats[i];
                 if (overlaps(other, request)) taken[seat] = true;
                 else if (other.to <= request.from) left[seat] = std::max(left[seat], other.to);
                 else right[seat] = std::min(right[seat], other.from);

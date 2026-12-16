@@ -18,7 +18,7 @@ int statusIndex(const std::string& value) {
 State parseSnapshot(const std::string& bytes,Minute offset) {
     const auto root=Json::parse(bytes);
     const int schema=root["schema"].number();
-    require(schema>=1 && schema<=4,"Unsupported ticket file version.");
+    require(schema>=1 && schema<=5,"Unsupported ticket file version.");
     State state;
     for (const auto& item : root["stations"].items()) state.stations.push_back(item.text());
     for (const auto& item : root["routes"].items()) {
@@ -52,7 +52,7 @@ State parseSnapshot(const std::string& bytes,Minute offset) {
         if(schema>=4) {
             for(const auto& value:v["people"].items()) {
                 const auto& person=value;
-                o.riders.push_back({person["name"].text(),FareType(person["type"].number())});
+                o.riders.push_back({person["name"].text(),FareType(person["type"].number()),schema>=5 && person["refunded"].flag()});
             }
             for(const auto& value:v["passes"].items()) {
                 const auto& pass=value;
@@ -65,7 +65,7 @@ State parseSnapshot(const std::string& bytes,Minute offset) {
     if(schema>=4)for(const auto& item:root["history"].items()) {
         const auto& e=item;
         state.log.push_back({e["when"].number(),e["actor"].text(),Activity(e["kind"].number()),
-                  e["order"].number(),e["service"].number(),e["amount"].number(),Method(e["method"].number()),e["note"].text()});
+                  e["order"].number(),e["service"].number(),e["amount"].number(),Method(e["method"].number()),e["note"].text(),schema>=5?e["rider"].number():-1});
     }
     state.validate();
     return state;
@@ -91,14 +91,14 @@ std::string snapshot(const State& s) {
             trip.push_back(Json::Object{{"shift",l.shift},{"from",l.from},{"to",l.to},{"seats",seats}});
         }
         Json::List people,passes;
-        for(const auto& r:o.riders)people.push_back(Json::Object{{"name",r.name},{"type",int(r.type)}});
+        for(const auto& r:o.riders)people.push_back(Json::Object{{"name",r.name},{"type",int(r.type)},{"refunded",r.refunded}});
         for(const auto& p:o.passes)passes.push_back(Json::Object{{"code",p.code},{"checked",int(p.checked)}});
         orders.push_back(Json::Object{{"people",people},{"passes",passes},{"until",int(o.holdUntil)},{"id",o.id},{"name",o.name},{"party",o.party},{"created",int(o.created)},
                              {"trip",trip},{"status",statuses.at(int(o.status))},{"promoted",o.promoted},{"replacement",o.replacement},{"owner",o.owner}});
     }
     for(const auto& e:s.log)history.push_back(Json::Object{{"when",int(e.when)},{"actor",e.actor},{"kind",int(e.kind)},
-        {"order",e.order},{"service",e.service},{"amount",e.amount},{"method",int(e.method)},{"note",e.note}});
-    return Json(Json::Object{{"schema",4},{"history",history},{"stations",stations},{"routes",routes},
+        {"order",e.order},{"service",e.service},{"amount",e.amount},{"method",int(e.method)},{"note",e.note},{"rider",e.rider}});
+    return Json(Json::Object{{"schema",5},{"history",history},{"stations",stations},{"routes",routes},
                                 {"shifts",shifts},{"orders",orders}}).dump()+"\n";
 }
 

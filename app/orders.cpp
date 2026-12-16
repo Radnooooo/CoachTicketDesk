@@ -2,6 +2,7 @@
 #include "ui.hpp"
 #include <QHeaderView>
 #include <QTableView>
+#include <QTabWidget>
 #include <QTextDocument>
 #include <QCalendarWidget>
 #include <QCheckBox>
@@ -10,110 +11,199 @@
 
 namespace ui {
 QWidget* Window::bookingDetail(int id) {
-        const auto& o=desk_.view(id);
-        const auto& leg=o.trip.front();
-        const bool queue=page_==Page::Queue || page_==Page::Standby;
-        const bool future=data().depart(leg)>now_();
-        const bool active=o.status==Status::Confirmed || o.status==Status::Waiting;
-        auto* card = panel();
-        auto* v = column(card,18,12);
-        auto* head = row();
-        head->addWidget(label(ref(id),"strong"));
-        auto* name = label(qs(o.name),"caption"); name->setWordWrap(true);
-        head->addWidget(name,1);
-        const auto state=ticketState(data(),o,now_());
-        if (o.promoted) v->addWidget(tag("Promoted from standby","mint"));
-        auto* status = tag(state,o.status==Status::Disrupted?"amber":active && future ? (queue?"amber":"mint") : "slate");
-        v->addWidget(status);
-        if (active && future) onDeparture(card,data().depart(leg),[=]{
-            status->setText(ticketState(data(),desk_.view(id),now_()));
-            for (auto* b : card->findChildren<QPushButton*>()) {
-                if(b->objectName()=="refund" || b->objectName()=="withdraw" ||
-                   ((b->objectName()=="showPass" || b->objectName()=="saveTicket") &&
-                     data().depart(desk_.view(id).trip.back())<=now_()))b->setDisabled(true);
+    // Copy the order once. A command may replace every object in the domain.
+    const auto o=desk_.view(id);
+    const auto& leg=o.trip.front();
+    const bool queue=page_==Page::Queue || page_==Page::Standby;
+    const auto start=data().depart(leg);
+    const bool future=start>now_();
+    const bool confirmed=o.status==Status::Confirmed;
+    const bool disrupted=o.status==Status::Disrupted;
+    auto* card=panel();card->setObjectName("orderCard");
+    auto* v=column(card,16,10);
+    auto* top=row();
+    top->addWidget(label(ref(id),"strong"));
+    auto* status=tag(ticketState(data(),o,now_()),disrupted || queue?"amber":confirmed?"mint":"slate");
+    top->addWidget(status);
+    top->addStretch();
+    auto* trail=button("History","link","receipt");
+    connect(trail,&QPushButton::clicked,this,[=]{receipt(id);});
+    top->addWidget(trail);
+    v->addLayout(top);
+    auto* title=label(endpoints(data(),o.trip),"heading");
+    title->setWordWrap(true);v->addWidget(title);
+    QStringList codes;
+    for(const auto& l:o.trip)codes<<qs(data().shift(l.shift).number);
+    auto* info=label(dateText(start)+"    "+timeText(start)+" → "+timeText(data().arrive(o.trip.back()))+
+                     "    ·    "+codes.join(" + "),"caption");
+    info->setWordWrap(true);v->addWidget(info);
+    if(o.promoted)v->addWidget(tag("Promoted from standby","mint"));
+    if(o.status==Status::Rebooked) {
+        auto* go=button("Open replacement   "+ref(o.replacement),"secondary","openReplacement");
+        connect(go,&QPushButton::clicked,this,[=]{showResult(o.replacement,{});});
+        v->addWidget(go);
+    }
+    if(o.status==Status::Closed)v->addWidget(label("Closed without issuing tickets.","caption"));
+    if(disrupted) {
+        auto* note=label("Service cancelled. Choose a replacement or refund the unused fare.","error");
+        note->setWordWrap(true);v->addWidget(note);
+    }
+    if(queue && o.status==Status::Waiting && future) {
+        const auto ahead=queuePosition(data(),o,now_())-1;
+        auto* rank=tag(ahead==0?"First in line":QString("%1 earlier request%2").arg(ahead).arg(ahead==1?"":"s"),"amber");
+        rank->setProperty("positionLabel",true);v->addWidget(rank);
+    }
+    if(o.status==Status::Pending) {
+        auto* resume=button("Review hold   ·   until "+timeText(o.holdUntil),"primary","resume");
+        connect(resume,&QPushButton::clicked,this,[=]{
+            selectedOrder_=id;
+            if(data().order(id).status==Status::Pending)showPage(Page::Review);
+        });
+        v->addWidget(resume);
+    }
+    if(confirmed && data().depart(o.trip.back())>now_()) {
+        auto* show=button("Boarding passes","primary","showPass");
+        connect(show,&QPushButton::clicked,this,[=]{ticketBook(id);});
+        auto* pdf=button("Save PDF","secondary","saveTicket");
+        connect(pdf,&QPushButton::clicked,this,[=]{saveTicket(id);});
+        auto* files=row();files->addWidget(show,1);files->addWidget(pdf);v->addLayout(files);
+        onDeparture(card,data().depart(o.trip.back()),[=]{show->setDisabled(true);pdf->setDisabled(true);});
+    }
+
+    auto* tabs=new QTabWidget;
+    tabs->setObjectName("bookingTabs");tabs->setDocumentMode(true);
+    auto* people=new QWidget;
+    auto* list=column(people,6,9);
+    for(int i=0;i<o.party;++i) {
+        const auto& rider=o.riders[i];
+        auto* nameLine=row();
+        auto* name=label(qs(rider.name),"strong");name->setWordWrap(true);
+        name->setObjectName("orderRider"+QString::number(i));
+        nameLine->addWidget(name,1);nameLine->addWidget(label(fareTitle(rider.type),"caption"));
+        if(rider.refunded)nameLine->addWidget(tag("Refunded","slate"));
+        else nameLine->addWidget(label(money(data().groupFare(o.trip,{rider})),"caption"));
+        list->addLayout(nameLine);
+        if(rider.refunded)continue;
+        QStringList parts,details;
+        for(int j=0;j<int(o.trip.size());++j) {
+            const auto& l=o.trip[j];
+            if(l.seats.empty())continue;
+            QString part=qs(data().shift(l.shift).number)+"  ·  Seat "+QString::number(l.seats[i]);
+            if(confirmed) {
+                const auto& pass=o.passes[j*o.party+i];
+                part+=pass.checked?"  ✓ In":data().depart(l)<=now_()?"  · Missed":"  · Expected";
+                details<<qs(pass.code);
             }
-            for (auto* l : card->findChildren<QLabel*>()) if (l->property("positionLabel").toBool()) l->hide();
-        });
-        head->addWidget(label(money(data().total(o)),"price"));
-        v->insertLayout(0,head);
-        if(o.status==Status::Confirmed)onDeparture(card,data().depart(o.trip.back()),[=]{
-            for(auto* b:card->findChildren<QPushButton*>())
-                if(b->objectName()=="showPass" || b->objectName()=="saveTicket")b->setDisabled(true);
-        });
-        if(o.status==Status::Confirmed)onDeparture(card,data().arrive(o.trip.back()),[=]{
-            status->setText(ticketState(data(),desk_.view(id),now_()));
-        });
-        if (o.status==Status::Disrupted) {
-            auto* note = label("This trip was cancelled. Choose a new journey for the entire group or request a full refund.","error");
-            note->setWordWrap(true);
-            v->addWidget(note);
+            parts<<part;
         }
-        if (o.status==Status::Rebooked) v->addWidget(label("Replaced by "+ref(o.replacement),"caption"));
-        if (o.status==Status::Closed) v->addWidget(label("The service was cancelled. No seats were issued.","caption"));
-        v->addWidget(itinerary(o.trip,o.status==Status::Confirmed));
-        auto* actions = row(nullptr,0,6);
-        v->addWidget(label(QString("%1 traveller%2").arg(o.party).arg(o.party==1?"":"s"),"muted"));
-        actions->addStretch();
-        if (queue && active && future) {
-            const auto ahead = queuePosition(data(),o,now_())-1;
-            auto* rank = tag(ahead==0?"First in line":QString("%1 earlier request%2").arg(ahead).arg(ahead==1?"":"s"),"amber");
-            rank->setProperty("positionLabel",true);
-            v->addWidget(rank);
+        if(!parts.isEmpty()) {
+            auto* detail=label(parts.join("     /     "),"muted");
+            detail->setWordWrap(true);
+            detail->setToolTip(details.join("\n"));list->addWidget(detail);
         }
-        if(o.status==Status::Pending) {
-            v->addWidget(tag("Held until "+timeText(o.holdUntil),"amber"));
-            auto* resume=button("Review hold","primary","resume");
-            connect(resume,&QPushButton::clicked,this,[=]{
-                selectedOrder_=id;
-                if(data().order(id).status==Status::Pending)showPage(Page::Review);
+    }
+    list->addStretch();
+    auto wrap=[](QWidget* contents) {
+        auto* area=new QScrollArea;
+        area->setStyleSheet("QScrollArea {background:white;border:none;}");
+        area->setWidgetResizable(true);area->setWidget(contents);
+        area->setMinimumHeight(128);return area;
+    };
+    tabs->addTab(wrap(people),QString("Travellers (%1)").arg(o.activeCount()));
+    tabs->addTab(wrap(itinerary(o.activeTrip(),confirmed)),"Itinerary");
+    tabs->setMinimumHeight(o.party>=3?250:180);
+    v->addWidget(tabs);
+    auto* fare=row();
+    const auto fareLabel=o.status==Status::Refunded?"Refunded":queue || o.status==Status::Pending?"Quoted fare":
+                         confirmed?"Ticket value":"Original fare";
+    fare->addWidget(label(fareLabel,"caption"));fare->addStretch();
+    fare->addWidget(label(money(data().remaining(o)),"price"));v->addLayout(fare);
+    auto* actions=row();
+    if(exchangeable(data(),o,now_())) {
+        auto* change=button(disrupted?"Find alternatives":"Change journey",disrupted?"primary":"secondary","replan");
+        connect(change,&QPushButton::clicked,this,[=]{
+            try {replan(id);}catch(const std::exception& e){notifyError(e);}
+        });
+        actions->addWidget(change,1);
+    }
+    bool eligible=false;
+    for(int i=0;i<o.party;++i)if(!o.riders[i].refunded && !o.boarded(i))eligible=true;
+    if(disrupted || (confirmed && future && eligible)) {
+        auto* refund=button(o.activeCount()>1 && !disrupted?"Refund tickets":"Refund booking","danger","refund");
+        connect(refund,&QPushButton::clicked,this,[=]{refundDialog(id);});
+        actions->addWidget(refund,1);
+    }
+    if(queue && o.status==Status::Waiting && future) {
+        auto* cancel=button("Leave queue","danger","withdraw");
+        connect(cancel,&QPushButton::clicked,this,[=]{
+            confirm("Leave the waiting list?",ref(id)+"   "+endpoints(data(),o.trip)+"\nThis releases your place.","Leave queue",[=]{
+                desk_.withdraw(id,now_());showPage(page_,ref(id)+" removed from the waiting list.");
             });
-            actions->addWidget(resume);
+        });
+        actions->addWidget(cancel);
+    }
+    v->addLayout(actions);
+    if((confirmed || queue) && future)onDeparture(card,start,[=]{
+        status->setText(ticketState(data(),desk_.view(id),now_()));
+        for(auto* b:card->findChildren<QPushButton*>())
+            if(b->objectName()=="refund" || b->objectName()=="replan" || b->objectName()=="withdraw")b->setDisabled(true);
+        for(auto* l:card->findChildren<QLabel*>())if(l->property("positionLabel").toBool())l->hide();
+    });
+    if(confirmed)onDeparture(card,data().arrive(o.trip.back()),[=]{status->setText(ticketState(data(),desk_.view(id),now_()));});
+    return card;
+}
+
+void Window::refundDialog(int id) {
+    const auto o=desk_.view(id);
+    auto* method=combo({"Simulated cash","Simulated card"});
+    for(const auto& entry:data().log)if(entry.order==id && entry.kind==Activity::Sale)
+        method->setCurrentIndex(entry.method==Method::Card?1:0);
+    const bool wholeOnly=o.status==Status::Disrupted || o.activeCount()==1;
+    std::vector<std::pair<int,QCheckBox*>> choices;
+    auto selected=[&] {
+        std::vector<int> indices;
+        for(auto [i,check]:choices)if(check->isChecked())indices.push_back(i);
+        return indices;
+    };
+    auto* total=label("","heading");total->setObjectName("refundAmount");
+    auto refresh=[&] {
+        int sum=0;
+        auto chosen=selected();
+        for(auto i:chosen)sum+=data().groupFare(o.trip,{o.riders[i]});
+        total->setText(QString("Refund %1    ·    %2 of %3 travellers").arg(money(sum)).arg(chosen.size()).arg(o.activeCount()));
+    };
+    formDialog(this,wholeOnly?"Refund booking?":"Choose tickets to refund","Record refund",[&](QVBoxLayout* layout){
+        auto* name=label(ref(id)+"    "+endpoints(data(),o.trip),"strong");
+        name->setWordWrap(true);name->setMaximumWidth(435);layout->addWidget(name);
+        for(int i=0;i<o.party;++i) {
+            const auto& person=o.riders[i];
+            if(person.refunded)continue;
+            const bool used=o.boarded(i);
+            auto* check=new QCheckBox;
+            auto title=qs(person.name)+"    ·    "+fareTitle(person.type);
+            check->setText(check->fontMetrics().elidedText(title.replace("&","&&"),Qt::ElideRight,260));
+            check->setToolTip(qs(person.name));check->setChecked(!used);check->setDisabled(used || wholeOnly);
+            check->setObjectName("refundPerson"+QString::number(i));
+            choices.emplace_back(i,check);
+            auto* h=row();h->addWidget(check,1);
+            h->addWidget(label(used?"Already checked in":money(data().groupFare(o.trip,{person})),"muted"));
+            layout->addLayout(h);
+            connect(check,&QCheckBox::toggled,check,refresh);
         }
-        if(o.status==Status::Confirmed && data().depart(o.trip.back())>now_()) {
-            auto* show=button("Boarding passes","secondary","showPass");
-            connect(show,&QPushButton::clicked,this,[=]{ticketBook(id);});
-            auto* files=row();files->addWidget(show);
-            auto* pdf = button("Save ticket PDF","secondary","saveTicket");
-            connect(pdf,&QPushButton::clicked,this,[=]{saveTicket(id);});
-            files->addWidget(pdf);v->addLayout(files);
-        }
-        if (o.status==Status::Disrupted) {
-            auto* switchTrip = button("Find alternatives","primary","replan");
-            connect(switchTrip,&QPushButton::clicked,this,[=]{ replan(id); });
-            actions->addWidget(switchTrip);
-        }
-        auto* trail=button("History","link","receipt");
-        connect(trail,&QPushButton::clicked,this,[=]{receipt(id);});actions->insertWidget(0,trail);
-        if ((active && future && !o.scanned()) || o.status==Status::Disrupted) {
-            auto* cancel = button(queue?"Leave queue":"Refund booking","danger",queue?"withdraw":"refund");
-            connect(cancel,&QPushButton::clicked,this,[=]{
-                if(queue) {
-                    confirm("Leave the waiting list?",ref(id)+"   "+endpoints(data(),o.trip)+"\nThis releases your place.","Leave queue",[=]{
-                        desk_.withdraw(id,now_());showPage(page_,ref(id)+" removed from the waiting list.");
-                    });
-                    return;
-                }
-                auto* method=combo({"Simulated cash","Simulated card"});
-                for(const auto& entry:data().log)if(entry.order==id && entry.kind==Activity::Sale)
-                    method->setCurrentIndex(entry.method==Method::Card?1:0);
-                formDialog(this,"Refund the entire booking?","Record refund",[&](QVBoxLayout* layout){
-                    auto* name=label(ref(id)+"    "+endpoints(data(),o.trip),"strong");
-                    name->setWordWrap(true);name->setMaximumWidth(435);layout->addWidget(name);
-                    layout->addWidget(label("All travellers and legs    ·    "+money(data().total(o)),"heading"));
-                    if(user().staff())layout->addWidget(field("Refund method",method));
-                    else {method->setParent(layout->parentWidget());method->hide();}
-                    layout->addWidget(label("This voids all existing tickets. No money moves.","muted"));
-                },[&]{
-                    auto promoted=desk_.refund(id,now_(),method->currentIndex()==1?Method::Card:Method::Cash);
-                    auto message=ref(id)+" refunded.";
-                    if(user().staff())for(int next:promoted)message+=" "+ref(next)+" booked from standby.";
-                    showPage(page_,message);
-                });
-            });
-            actions->addWidget(cancel);
-        }
-        v->addLayout(actions);
-        return card;
+        refresh();layout->addWidget(total);
+        if(user().staff())layout->addWidget(field("Refund method",method));
+        else {method->setParent(layout->parentWidget());method->hide();}
+        auto* warning=label("Selected passes will be void on all legs. The refund is simulated.","muted");
+        warning->setWordWrap(true);layout->addWidget(warning);
+    },[&]{
+        const auto ids=selected();
+        require(!ids.empty(),"Select at least one traveller.");
+        auto tender=method->currentIndex()==1?Method::Card:Method::Cash;
+        auto promoted=int(ids.size())==o.activeCount()?desk_.refund(id,now_(),tender):desk_.refundRiders(id,ids,now_(),tender);
+        auto message=ref(id)+"    ·    "+total->text();
+        if(user().staff())for(int next:promoted)message+="    "+ref(next)+" promoted.";
+        showResult(id,message);
+    });
 }
 
 namespace {
@@ -147,7 +237,7 @@ void Window::orders(bool queue,bool staff) {
            staff?"Select a record to check its journey, fare and available actions.":"Only journeys booked with this account are shown.");
     auto* searchBar=row(nullptr,0,8);
     auto* filter=new QLineEdit(orderFilter_);filter->setMaxLength(96);filter->setObjectName("orderFilter");
-    filter->setPlaceholderText(staff?"Name or reference":"Booking reference");filter->setAccessibleName("Booking search");
+    filter->setPlaceholderText("Name, booking or ticket number");filter->setAccessibleName("Booking search");
     auto* code=new QLineEdit(routeFilter_);code->setMaxLength(12);code->setMaximumWidth(109);code->setObjectName("orderService");
     code->setPlaceholderText("Service");code->setAccessibleName("Service");
     auto* display=combo(queue?QStringList{"All requests","Waiting","Expired","Withdrawn","Closed"}:
@@ -190,7 +280,10 @@ void Window::orders(bool queue,bool staff) {
         if(!desk_.visible(o))continue;
         if(queue!=(o.status==Status::Waiting || o.status==Status::Closed || o.status==Status::Withdrawn))continue;
         if(!queue && unresolvedOnly_ && o.status!=Status::Disrupted)continue;
-        if(!(ref(o.id)+(staff?" "+qs(o.name):"")).contains(orderFilter_,Qt::CaseInsensitive))continue;
+        const auto matches=[&](const QString& text){return text.contains(orderFilter_,Qt::CaseInsensitive);};
+        if(!matches(ref(o.id)) && !std::any_of(o.riders.begin(),o.riders.end(),[&](const Rider& r){return matches(qs(r.name));}) &&
+           !std::any_of(o.passes.begin(),o.passes.end(),[&](const Pass& pass){return matches(qs(pass.code));}))continue;
+        if(o.status==Status::Voided && !display->currentIndex() && orderFilter_.isEmpty() && selectedOrder_!=o.id)continue;
         const auto start=data().depart(o.trip.front());
         if(orderDay_.isValid() && dateOf(start)!=orderDay_)continue;
         if(!routeFilter_.isEmpty() && std::none_of(o.trip.begin(),o.trip.end(),[&](const auto& l){
@@ -213,10 +306,7 @@ void Window::orders(bool queue,bool staff) {
         connect(search,&QPushButton::clicked,this,[this]{newSale();});v->addWidget(search,0,Qt::AlignLeft);body_->addWidget(empty);
         return;
     }
-    if(!staff) {
-        for(int id:model->ids)body_->addWidget(bookingDetail(id));
-        return;
-    }
+
     auto* split=row(nullptr,0,14);
     auto* grid=new QTableView;
     grid->setModel(model);grid->setObjectName("orderGrid");
@@ -227,9 +317,9 @@ void Window::orders(bool queue,bool staff) {
     grid->horizontalHeader()->setSectionResizeMode(1,QHeaderView::Stretch);
     grid->horizontalHeader()->setMinimumSectionSize(76);
     grid->horizontalHeader()->setDefaultAlignment(Qt::AlignLeft|Qt::AlignVCenter);
-    grid->setMinimumHeight(434);grid->setMinimumWidth(320);
+    grid->setMinimumHeight(409);grid->setMinimumWidth(276);
     auto* detail=column(nullptr,0,0);
-    split->addWidget(grid,6);split->addLayout(detail,5);body_->addLayout(split);
+    split->addWidget(grid,5);split->addLayout(detail,5);body_->addLayout(split);
     connect(grid->selectionModel(),&QItemSelectionModel::currentRowChanged,grid,[=](const QModelIndex& current){
         if(!current.isValid())return;
         selectedOrder_=model->ids.at(current.row());

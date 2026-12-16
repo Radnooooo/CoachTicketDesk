@@ -199,6 +199,7 @@ QString theme() {
     QCheckBox::indicator:checked { background:#087565; border-color:#087565; image:url(:/resources/check.xpm); }
     QCheckBox::indicator:hover, QCheckBox::indicator:focus { border-color:#0c61aa; }
     QCheckBox::indicator:disabled { border-color:#bfcfce; background:#e4ecec; }
+    QFrame#orderCard { background:white; border:1px solid #d6e4e2; border-radius:12px; }
     #gateResult { background:#e6eff6; color:#274a68; padding:12px; border-radius:8px; }
     #gateResult[state="ok"] {background:#def3eb; color:#075349;}
     #gateResult[state="error"] {background:#fce9e4;color:#943d2a;}

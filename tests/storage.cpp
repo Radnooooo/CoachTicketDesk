@@ -34,11 +34,24 @@ int main(int argc, char** argv) {
         QFile protectedFile(QDir(dir).filePath("accounts.json"));
         require(protectedFile.open(QIODevice::ReadOnly) && !protectedFile.readAll().contains("test-pass"),"No clear text password");
         protectedFile.close();
+        require(blockedCommand([&]{users.registerPassenger("@bad","test-passphrase");}) &&
+                blockedCommand([&]{users.registerPassenger("good.account","short");}) &&
+                blockedCommand([&]{users.reset(agent,"manager.01","passphrase-12345");}) &&
+                blockedCommand([&]{users.reset(manager,"manager.01","test-passphrase");}),"Reject unsafe changes");
+        users.enable(manager,"agent",false);
+        users.reset(manager,"agent","reset-passphrase-one");
+        require(blockedCommand([&]{users.login("agent","reset-passphrase-one");}),"A password reset must keep disabled accounts disabled");
+        users.enable(manager,"agent",true);
+        require(blockedCommand([&]{users.login("agent","another-test-pass");}) &&
+                Accounts(dir).login("agent","reset-passphrase-one").role==Role::Clerk &&
+                Accounts(dir).resetHistory(manager).size()==1,"TC-02: credentials and reset history");
+        require(protectedFile.open(QIODevice::ReadOnly) && !protectedFile.readAll().contains("reset-passphrase"),"Do not store plaintext");
+        protectedFile.close();
         // Cross-check the Qt credential implementation against the standard C++ client.
         const auto shared=std::filesystem::u8path(dir.toStdString());
         {
             console::Files consoleDesk(shared);
-            require(consoleDesk.login("agent","another-test-pass").role==Role::Clerk,"Read Qt passphrase");
+            require(consoleDesk.login("agent","reset-passphrase-one").role==Role::Clerk,"Read Qt passphrase");
             consoleDesk.create("console01",std::string(88,'k'),Role::Passenger);
             require(blockedCommand([&]{Storage locked(dir);}),"Qt refuses a live console lock");
         }
@@ -102,6 +115,13 @@ int main(int argc, char** argv) {
             QFile csv(QDir(dir).filePath(file));
             require(csv.open(QIODevice::ReadOnly) && csv.readAll().count('\n')>1, "CSV contents");
         }
+        const auto logPath=temp.filePath("ledger.csv");
+        exportLedger({{at(dayOne),"=bad",Activity::Export,0,0,0,Method::None,"  @SUM(X1)"},reloaded.log.back()},logPath);
+        QFile ledgerFile(logPath);
+        require(ledgerFile.open(QIODevice::ReadOnly),"Open activity CSV");
+        const auto ledgerText=ledgerFile.readAll();
+        require(ledgerText.contains("'=bad") && ledgerText.contains("'  @SUM(X1)") && ledgerText.contains("Cash") &&
+                !ledgerText.contains("passphrase") && !ledgerText.contains("CLI interchange"),"TC-11: escape formulas and omit passenger and password data");
         const auto path = temp.filePath("summary.csv");
         exportReport(reloaded,report(reloaded,at(dayOne.addDays(1)),at(dayOne)),path);
         QFile summary(path);
@@ -118,6 +138,8 @@ int main(int argc, char** argv) {
         require(failed && store.canRecover(),"Reject damaged JSON");
         require(encode(store.recover())==expected,"Recover prior validated state");
         require(QDir(dir).entryList({"damaged-*.json"}).size()==1,"Preserve damaged file");
+        Desk clerk(reloaded,[](const State&){},agent);
+        require(blockedCommand([&]{clerk.restore(reloaded,at(dayOne));}),"Manager required to restore backups");
         std::cout << "PASS  startup, year boundary, lock, saved CSVs, UTF-8, restart, recovery\n";
     } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
 }

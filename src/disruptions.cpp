@@ -17,7 +17,7 @@ Impact impact(const State& s, int shiftId, Minute now) {
             require(!o.scanned(),"Checked-in passengers are already boarding. Cancellation is blocked.");
             require(s.depart(o.trip.front())>now,"A connecting passenger is already travelling. This service cannot be cancelled.");
             result.bookings++;
-            result.travellers+=o.party;
+            result.travellers+=o.activeCount();
         } else if(o.status==Status::Pending) {++result.held;}
         else if (o.status==Status::Waiting) {
             result.groups++;
@@ -33,15 +33,35 @@ bool sameEndpoints(const State& s, const Trip& a, const Trip& b) {
     return origin(a)==origin(b) && terminal(a)==terminal(b);
 }
 
-std::vector<Trip> alternatives(const State& s, int orderId, Minute now) {
+bool sameJourney(const Trip& a,const Trip& b) {
+    return a.size()==b.size() && std::equal(a.begin(),a.end(),b.begin(),[](const Leg& x,const Leg& y){
+        return x.shift==y.shift && x.from==y.from && x.to==y.to;
+    });
+}
+bool exchangeable(const State& s,const Order& o,Minute now) {
+    return !o.scanned() && (o.status==Status::Disrupted ||
+        (o.status==Status::Confirmed && s.depart(o.trip.front())>now));
+}
+State exchangeInventory(const State& s,int orderId) {
+    // A new trip may reuse an old leg that is sold out. Release the old
+    // seats only inside this simulation, leaving the actual ticket valid.
+    State view=s;
+    for(auto& order:view.orders)if(order.id==orderId)order.status=Status::Rebooked;
+    return view;
+}
+std::vector<Trip> alternatives(const State& s, int orderId, Minute now,Minute onDay) {
     const auto& original = s.order(orderId);
-    require(original.status==Status::Disrupted,"No replacement is needed.");
+    require(exchangeable(s,original,now),"Only unused tickets can be exchanged before departure.");
     const auto& a = original.trip.front();
     const auto& b = original.trip.back();
     const auto target = s.depart(a);
-    const auto start = (std::max(target,now)/day)*day;
-    Query q{s.stops(a.shift)[a.from].station,s.stops(b.shift)[b.to].station,start,start+2*day,original.party};
-    auto options = search(s,q,now).journeys;
+    const auto start = onDay?onDay/day*day:(std::max(target,now)/day)*day;
+    Query q{s.stops(a.shift)[a.from].station,s.stops(b.shift)[b.to].station,start,
+            start+(onDay?day:2*day),original.activeCount()};
+    auto options=search(exchangeInventory(s,orderId),q,now).journeys;
+    options.erase(std::remove_if(options.begin(),options.end(),[&](const Trip& t){
+        return sameJourney(original.trip,t);
+    }),options.end());
     auto score = [&](const Trip& t) {
         return std::make_tuple(std::abs(s.depart(t.front())-target),s.arrive(t.back()),s.fare(t));
     };

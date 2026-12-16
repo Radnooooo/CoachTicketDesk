@@ -21,6 +21,19 @@ void writeFile(const QString& path, const QByteArray& bytes) {
 }
 } // namespace
 
+void exportLedger(const std::vector<Log>& entries,const QString& file) {
+    std::string out="date,time,operator,order_id,service_id,event,channel,amount_pence,note\n";
+    static const std::vector<std::string> kinds{"Hold","Sale","Release","Refund","Exchange","CheckIn","Export","Join",
+        "Withdraw","Promotion","Disruption","QueueClosed","Cancel","PartialRefund","UndoCheckIn"};
+    static const std::vector<std::string> channels{"None","Cash","Card","Self-service","Standby"};
+    for(const auto& e:entries) {
+        out+=dateStamp(e.when)+","+timeStamp(e.when)+","+protectCsv(e.actor)+","+std::to_string(e.order)+","+
+            std::to_string(e.service)+","+kinds.at(int(e.kind))+","+channels.at(int(e.method))+","+
+            std::to_string(e.amount)+","+protectCsv(e.note)+"\n";
+    }
+    writeFile(file,QByteArray::fromStdString(out));
+}
+
 void exportReport(const State& s, const DailyReport& report, const QString& file) {
     QString text = "date,service,start,capacity,boardings,peak_occupied,through_seats,waiting_people,waiting_groups,confirmed_pence,segment_occupancy\n";
     for (const auto& load : report.services) {
@@ -75,6 +88,10 @@ void Storage::save(const State& state) {
     decode(bytes); // Refuse invalid UTF-8 before replacing the primary file.
     writeFile(path,bytes);
     projections(state);
+}
+State Storage::inspectBackup(const QString& path) const {
+    require(path.endsWith(".json",Qt::CaseInsensitive),"Select a station JSON backup.");
+    return decode(readFile(path));
 }
 bool Storage::canRecover() const { return dir_.exists("previous.json"); }
 State Storage::recover() {

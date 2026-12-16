@@ -21,6 +21,29 @@ int State::groupFare(const Trip& trip,const std::vector<Rider>& riders) const {
     return sum;
 }
 int State::total(const Order& order) const {return groupFare(order.trip,order.riders);}
+int State::remaining(const Order& order) const {return groupFare(order.trip,order.travelling());}
+bool Order::boarded(int rider) const {
+    require(rider>=0 && rider<party,"Unknown traveller.");
+    for(size_t i=size_t(rider);i<passes.size();i+=party)if(passes[i].checked)return true;
+    return false;
+}
+int Order::activeCount() const {
+    return party-int(std::count_if(riders.begin(),riders.end(),[](const Rider& r){return r.refunded;}));
+}
+std::vector<Rider> Order::travelling() const {
+    std::vector<Rider> result;
+    for(const auto& p:riders)if(!p.refunded)result.push_back(p);
+    return result;
+}
+Trip Order::activeTrip() const {
+    Trip result=trip;
+    for(auto& l:result) {
+        std::vector<int> seats;
+        for(size_t i=0;i<l.seats.size();++i)if(!riders.at(i).refunded)seats.push_back(l.seats[i]);
+        l.seats=std::move(seats);
+    }
+    return result;
+}
 bool Order::scanned() const {
     return std::any_of(passes.begin(),passes.end(),[](const auto& p){return p.checked!=0;});
 }
@@ -59,6 +82,7 @@ void migrateRiders(Order& o) {
 
 void validateSales(const State& s) {
     std::set<std::string> keys;
+    std::set<std::pair<int,int>> refunds;
     for(const auto& o:s.orders) {
         require(o.riders.size()==size_t(o.party) && o.riders.front().name==o.name,"Check passenger details.");
         for(const auto& r:o.riders) {
@@ -66,6 +90,11 @@ void validateSales(const State& s) {
                     std::none_of(r.name.begin(),r.name.end(),[](unsigned char c){return c<32 || c==127;}),
                     "Enter a name for each traveller (up to 96 UTF-8 bytes).");
             priceFor(0,r.type);
+        }
+        require(o.activeCount()>0 && (issued(o) || o.activeCount()==o.party),"Invalid group refund.");
+        for(int i=0;i<o.party;++i)if(o.riders[i].refunded) {
+            require(!o.boarded(i),"A checked-in passenger cannot be refunded.");
+            refunds.emplace(o.id,i);
         }
         require(o.status==Status::Pending ?
             o.holdUntil>o.created && o.holdUntil<=s.depart(o.trip.front()) && o.holdUntil<=o.created+5 :
@@ -85,18 +114,24 @@ void validateSales(const State& s) {
     }
     for(const auto& e:s.log) {
         require(e.when>0 && e.when<100000000 && !e.actor.empty() && e.actor.size()<=96 &&
-            e.kind>=Activity::Hold && e.kind<=Activity::Cancel && e.method>=Method::None && e.method<=Method::Standby &&
+            e.kind>=Activity::Hold && e.kind<=Activity::UndoCheckIn && e.method>=Method::None && e.method<=Method::Standby &&
             e.amount>=-16000000 && e.amount<=16000000 && e.note.size()<=256, "Invalid desk history.");
         if(e.order)s.order(e.order);
         if(e.service)s.shift(e.service);
-        if(e.kind==Activity::Sale || e.kind==Activity::Promotion)
+        require(e.rider==-1 || e.kind==Activity::PartialRefund,"Unexpected traveller index.");
+        if(e.kind==Activity::PartialRefund) {
+            const auto& o=s.order(e.order);
+            require(refunds.erase({o.id,e.rider})==1 && e.method!=Method::None &&
+                    e.amount==-s.groupFare(o.trip,{o.riders.at(e.rider)}),"Invalid partial refund.");
+        } else if(e.kind==Activity::Sale || e.kind==Activity::Promotion)
             require(e.amount==s.total(s.order(e.order)) && e.method!=Method::None,"Invalid simulated sale.");
-        else if(e.kind==Activity::Refund)require(e.amount==-s.total(s.order(e.order)) && e.method!=Method::None,"Invalid simulated refund.");
+        else if(e.kind==Activity::Refund)require(e.amount==-s.remaining(s.order(e.order)) && e.method!=Method::None,"Invalid simulated refund.");
         else if(e.kind==Activity::Exchange) {
             const auto& original=s.order(e.order);
-            require(e.amount==s.total(s.order(original.replacement))-s.total(original),"Invalid fare adjustment.");
+            require(e.amount==s.total(s.order(original.replacement))-s.remaining(original),"Invalid fare adjustment.");
         } else require(e.amount==0 && e.method==Method::None,"Unexpected monetary adjustment.");
     }
+    require(refunds.empty(),"Missing passenger refund history.");
 }
 
 Method Desk::channel(Method method) const {
@@ -144,7 +179,7 @@ Scan Desk::checkIn(int service,const std::string& pass,Minute now) {
     require(session_.staff(),"Ticket agent access required.");
     const auto found=locate(state_,pass);
     const auto& order=view(found.order);
-    require(order.status==Status::Confirmed,"This ticket has been voided.");
+    require(order.status==Status::Confirmed && !order.riders[found.rider].refunded,"This ticket has been voided.");
     const auto& leg=order.trip.at(found.leg);
     require(leg.shift==service,"Wrong service or date. Check the selected departure.");
     const auto index=found.leg*order.party+found.rider;
@@ -158,6 +193,24 @@ Scan Desk::checkIn(int service,const std::string& pass,Minute now) {
     next.log.push_back({now,session_.user,Activity::CheckIn,found.order,service,0,Method::None,
                         "Seat "+std::to_string(leg.seats.at(found.rider))});
     commit(std::move(next));return found;
+}
+void Desk::undoCheckIn(int service,const std::string& pass,Minute now) {
+    require(session_.staff(),"Ticket agent access required.");
+    const auto found=locate(state_,pass);
+    const auto& original=view(found.order);
+    const auto& leg=original.trip.at(found.leg);
+    const int slot=found.leg*original.party+found.rider;
+    const auto checked=original.passes.at(slot).checked;
+    require(original.status==Status::Confirmed && leg.shift==service && checked && checked<=now,
+            "Select a checked-in passenger on this service.");
+    require(state_.depart(leg)>now,"This shift has departed");
+    for(int i=slot+original.party;i<int(original.passes.size());i+=original.party)
+        require(!original.passes[i].checked,"A later coach has already been boarded.");
+    State next=state_;
+    for(auto& o:next.orders)if(o.id==found.order)o.passes[slot].checked=0;
+    next.log.push_back({now,session_.user,Activity::UndoCheckIn,found.order,service,0,Method::None,
+                        "Seat "+std::to_string(leg.seats[found.rider])});
+    commit(std::move(next));
 }
 void Desk::recordExport(int order,Minute now) {
     require(view(order).status==Status::Confirmed,"Only active tickets can be exported.");

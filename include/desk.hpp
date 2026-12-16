@@ -36,6 +36,8 @@ struct Shift {
     int capacity = 0;
     bool cancelled = false;
 };
+std::vector<Shift> recurring(Shift first,Minute lastDate,unsigned weekdays);
+
 struct Leg {
     int shift = 0;
     int from = 0, to = 0; // half-open segment range [from, to)
@@ -55,11 +57,13 @@ struct Session {
     bool manager() const { return role == Role::Manager; }
 };
 enum class FareType { Adult, Student, Child };
-struct Rider { std::string name; FareType type = FareType::Adult; };
+// A void rider stays in the original slot so the remaining printed tickets
+// keep their passenger, seat and code. Rebooking copies only active riders.
+struct Rider { std::string name; FareType type = FareType::Adult; bool refunded=false; };
 struct Pass { std::string code; Minute checked = 0; };
 enum class Method { None, Cash, Card, SelfService, Standby };
 enum class Activity { Hold, Sale, Release, Refund, Exchange, CheckIn, Export,
-                      Join, Withdraw, Promotion, Disruption, QueueClosed, Cancel };
+                      Join, Withdraw, Promotion, Disruption, QueueClosed, Cancel, PartialRefund, UndoCheckIn };
 struct Log {
     Minute when = 0;
     std::string actor;
@@ -67,6 +71,7 @@ struct Log {
     int order = 0, service = 0, amount = 0; // signed simulated pence
     Method method = Method::None;
     std::string note{};
+    int rider=-1; // index in the original group for a partial refund
 };
 struct Order {
     int id = 0;
@@ -83,6 +88,10 @@ struct Order {
     Minute holdUntil = 0;
     bool occupied() const {return status==Status::Confirmed || status==Status::Pending;}
     bool scanned() const;
+    bool boarded(int rider) const;
+    int activeCount() const;
+    std::vector<Rider> travelling() const;
+    Trip activeTrip() const;
 };
 struct State {
     std::vector<std::string> stations;
@@ -97,11 +106,13 @@ struct State {
     Minute depart(const Leg& leg) const;
     Minute arrive(const Leg& leg) const;
     int fare(const Trip& trip) const;
-    int total(const Order& order) const;
+    int total(const Order& order) const; // original sale
+    int remaining(const Order& order) const; // original less per-passenger refunds
     int groupFare(const Trip& trip,const std::vector<Rider>& riders) const;
     // Throws Error for any invalid reference, fare, seat assignment or ticket history.
     void validate() const;
 };
+std::vector<Minute> conflicts(const State&,const std::vector<Shift>&,Minute now);
 struct Query {
     std::string from, to;
     Minute earliest = 0, until = 0; // exclusive upper bound for boarding
@@ -118,7 +129,10 @@ struct Impact {
     int bookings = 0, travellers = 0, groups = 0, waiting = 0, held = 0;
 };
 Impact impact(const State&, int shiftId, Minute now);
-std::vector<Trip> alternatives(const State&, int orderId, Minute now);
+bool sameJourney(const Trip&,const Trip&);
+bool exchangeable(const State&,const Order&,Minute now);
+State exchangeInventory(const State&,int orderId);
+std::vector<Trip> alternatives(const State&, int orderId, Minute now,Minute onDay=0);
 bool sameEndpoints(const State&, const Trip& a, const Trip& b);
 void require(bool ok, const std::string& message);
 void checkTrip(const State&, const Trip&, Minute now, int party);
@@ -144,9 +158,15 @@ public:
     bool visible(const Order& o) const;
     const Order& view(int id) const;
     const State& data() const { return state_; }
+    // Replace a local timetable only after validating and expiring stale holds in isolation.
+    void restore(State snapshot,Minute now);
     void station(std::string name, const std::string& previous = {});
     void route(Route value, const std::string& previous = {});
     int schedule(Shift value, Minute now);
+    void scheduleMany(const std::vector<Shift>&,Minute now);
+    void removeStation(const std::string&);
+    void removeRoute(const std::string&);
+    void removeShift(int id);
     int buy(Trip trip, int party, const std::string& name, Minute now,
             Strategy strategy = Strategy::LowFragmentation);
     int join(Leg leg, int party, const std::string& name, Minute now,std::vector<Rider> people={});
@@ -156,9 +176,11 @@ public:
     void release(int id,Minute now);
     bool expire(Minute now);
     Scan checkIn(int service,const std::string& pass,Minute now);
+    void undoCheckIn(int service,const std::string& pass,Minute now);
     void recordExport(int order,Minute now);
     // Returns the IDs promoted from standby by this same transaction.
     std::vector<int> refund(int id, Minute now, Method method=Method::Cash);
+    std::vector<int> refundRiders(int id,const std::vector<int>& indices,Minute now,Method method=Method::Cash);
     void withdraw(int id, Minute now);
     Impact cancel(int shiftId, Minute now);
     int rebook(int id, Trip replacement, Minute now, Method method=Method::Cash);

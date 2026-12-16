@@ -94,10 +94,11 @@ void display(const Desk& desk,const Order& order) {
     const auto& s=desk.data();
     static const char* states[]={"Confirmed","Waiting","Refunded","Withdrawn","Disrupted","Rebooked","Closed","Held","Released"};
     cout<<"Order "<<order.id<<"  "<<states[int(order.status)]<<"  "<<order.name<<" x"<<order.party<<"  ";
-    describe(s,order.trip);cout<<money(s.total(order))<<'\n';
+    describe(s,order.trip);cout<<money(s.remaining(order))<<'\n';
     if(order.status==Status::Waiting)cout<<"Queue position: "<<queuePosition(s,order,now())<<'\n';
     if(order.status==Status::Confirmed)
         for(size_t i=0;i<order.passes.size();++i) {
+            if(order.riders[i%order.party].refunded)continue;
             const auto& ticket=order.passes[i];
             cout<<"   "<<order.riders[i%order.party].name<<" | "<<ticket.code<<(ticket.checked?" checked in":"")<<'\n';
         }
@@ -234,7 +235,7 @@ void run(Desk& desk,Files* files) {
                 require(!choices.empty(),"No replacement found.");
                 for(size_t i=0;i<choices.size();++i) {
                     cout<<i+1<<"  ";describe(desk.data(),choices[i]);
-                    cout<<"Difference: "<<money(desk.data().groupFare(choices[i],old.riders)-desk.data().total(old))<<'\n';
+                    cout<<"Difference: "<<money(desk.data().groupFare(choices[i],old.travelling())-desk.data().remaining(old))<<'\n';
                 }
                 const int choice=ask("Journey (0 = back)",0,int(choices.size()));
                 if(choice && confirm()) {

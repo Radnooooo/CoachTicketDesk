@@ -25,7 +25,9 @@ void Window::manageStations() {
     auto* add = button("Add station","primary","newStation");
     connect(add,&QPushButton::clicked,this,[=]{ editStation(); });
     body_->addWidget(add,0,Qt::AlignLeft);
-    auto* t = table({"Station","Routes","Action"},int(data().stations.size()),0);
+    auto* t = table({"Station","Routes","Edit","Remove"},int(data().stations.size()),0);
+    t->horizontalHeader()->setSectionResizeMode(3,QHeaderView::Fixed);t->setColumnWidth(3,108);
+    t->horizontalHeader()->setSectionResizeMode(2,QHeaderView::Fixed);t->setColumnWidth(2,108);
     int i = 0;
     for (const auto& name : stations(data())) {
         int routes = 0;
@@ -34,7 +36,19 @@ void Window::manageStations() {
         cells(t,i,{name,QString::number(routes)});
         auto* edit = button("Rename");
         connect(edit,&QPushButton::clicked,this,[=]{ editStation(name); });
-        t->setCellWidget(i++,2,control(edit));
+        t->setCellWidget(i,2,control(edit));
+        auto* remove=button("Delete","compact","deleteStation"+QString::number(i));
+        remove->setEnabled(!routes);
+        if(routes)remove->setToolTip("Referenced by a route");
+        connect(remove,&QPushButton::clicked,this,[=]{
+            confirm("Delete station?",name+" will be permanently removed.","Delete",[=]{
+                desk_.removeStation(str(name));
+                if(query_.from==str(name))query_.from=data().stations.empty()?"":data().stations.front();
+                if(query_.to==str(name))query_.to=data().stations.size()<2?"":data().stations[1];
+                showPage(Page::Stations,"Station removed.");
+            });
+        });
+        t->setCellWidget(i++,3,control(remove));
     }
     t->setMinimumHeight(500);
     body_->addWidget(t);
@@ -71,6 +85,16 @@ void Window::manageRoutes() {
         auto* edit = button("View / edit");
         connect(edit,&QPushButton::clicked,this,[=]{ editRoute(qs(r.code)); });
         h->addWidget(edit);
+        const auto code=r.code;
+        const auto& schedule=data().shifts;
+        if(std::none_of(schedule.begin(),schedule.end(),[&](const Shift& s){return s.route==code;})) {
+            auto* remove=button("Delete","danger","deleteRoute"+qs(code));h->addWidget(remove);
+            connect(remove,&QPushButton::clicked,this,[=]{
+                confirm("Delete route?",qs(code)+" will be permanently removed.","Delete",[=]{
+                    desk_.removeRoute(code);showPage(Page::Routes,"Route removed.");
+                });
+            });
+        }
         body_->addWidget(card);
     }
 }
@@ -149,17 +173,21 @@ void Window::shifts() {
     auto* tools=row();
     auto* count=label("","strong");tools->addWidget(count);tools->addStretch();
     QPushButton* cancel=nullptr;
+    QPushButton* remove=nullptr;
     if(manage) {
         auto* add=button("Add service","primary","newService");
         cancel=button("Cancel service","danger","cancelService");
         cancel->setEnabled(false);
         cancel->setToolTip("Select a future service first.");
-        tools->addWidget(cancel);tools->addWidget(add);
+        remove=button("Delete unused","secondary","deleteService");
+        remove->setEnabled(false);
+        remove->setToolTip("Only services without any bookings or events can be deleted.");
+        tools->addWidget(remove);tools->addWidget(cancel);tools->addWidget(add);
         connect(add,&QPushButton::clicked,this,[=]{ editShift(); });
     }
     body_->addLayout(tools);
     QStringList headings{"Service","Date","Time","Route","Duration","Booked","Status"};
-    if(manage)headings<<"Action";
+    if(manage)headings<<"Edit";
     auto* t = table(headings,0,3);
     t->setObjectName("services");
     t->setSelectionMode(QAbstractItemView::SingleSelection);
@@ -169,7 +197,18 @@ void Window::shifts() {
     };
     if(manage)connect(t,&QTableWidget::itemSelectionChanged,cancel,[=]{
         int id = selected();
+        bool unused=id!=0;
+        for(const auto& o:data().orders)for(const auto& l:o.trip)if(l.shift==id)unused=false;
+        for(const auto& event:data().log)if(event.service==id)unused=false;
+        remove->setEnabled(unused);
         cancel->setEnabled(id && !data().shift(id).cancelled && data().shift(id).start>now_());
+    });
+    if(manage)connect(remove,&QPushButton::clicked,this,[=]{
+        const auto id=selected();if(!id)return;
+        const auto service=data().shift(id);
+        confirm("Delete unused service?",qs(service.number)+" on "+dateText(service.start)+" will be permanently removed.","Delete",[=]{
+            desk_.removeShift(id);showPage(Page::Shifts,"Unused service removed.");
+        });
     });
     if(manage)connect(cancel,&QPushButton::clicked,this,[=]{ if (selected()) cancelService(selected()); });
     t->setMinimumHeight(522);
@@ -255,6 +294,32 @@ void Window::editShift(int id) {
     time->setDisplayFormat("HH:mm");
     auto* capacity = spin(1,maxSeats,shift.capacity);
     capacity->setObjectName("capacity");
+    auto* frequency=combo({"Once","Every day","Weekdays","Weekends","Weekly"});
+    frequency->setObjectName("frequency");
+    auto* end=dateEdit(date->date().addDays(6));end->setObjectName("repeatUntil");
+    auto* preview=label("","muted");preview->setWordWrap(true);preview->setMaximumWidth(455);
+    preview->setObjectName("batchPreview");
+    auto service=[&]{return Shift{id,str(number->text().toUpper()),str(line->currentText()),
+                                  at(date->date(),time->time()),capacity->value()};};
+    auto batch=[&]{
+        unsigned mask[]={127,127,31,96,1u<<(date->date().dayOfWeek()-1)};
+        return recurring(service(),at(end->date()),mask[frequency->currentIndex()]);
+    };
+    auto refresh=[&]{
+        end->setDisabled(!frequency->currentIndex());
+        if(!frequency->currentIndex()){preview->hide();return;}
+        preview->show();
+        try {
+            auto plan=batch();
+            auto invalid=conflicts(data(),plan,now_());
+            QStringList dates;
+            for(auto d:invalid)if(dates.size()<5)dates<<dateOf(d).toString("dd MMM");
+            auto msg=QString("%1 departures    ·    %2 conflicts").arg(plan.size()).arg(invalid.size());
+            if(!invalid.empty())msg+="\nPast or duplicate departures on "+dates.join(", ")+
+                (invalid.size()>5?" …":"")+". No services will be added.";
+            preview->setText(msg);
+        }catch(const Error& e){preview->setText(QString::fromUtf8(e.what()));}
+    };
     bool locked = false;
     for (const auto& o : data().orders) for (const auto& l : o.trip) if (l.shift==id) locked = true;
     formDialog(this,id?"Edit service":"Add service","Save service",[&](QVBoxLayout* v){
@@ -263,15 +328,36 @@ void Window::editShift(int id) {
         auto* h = row(); h->addWidget(field("Departure date",date)); h->addWidget(field("Time",time));
         v->addLayout(h);
         v->addWidget(field("Seat capacity",capacity));
+        if(!id) {
+            auto* options=row();options->addWidget(field("Repeat",frequency));options->addWidget(field("Through",end));
+            v->addLayout(options);v->addWidget(preview);
+            connect(date,&QDateEdit::dateChanged,preview,[&](QDate d){
+                if(end->date()<d)end->setDate(d.addDays(6));
+                refresh();
+            });
+            connect(number,&QLineEdit::textChanged,preview,refresh);
+            connect(time,&QTimeEdit::timeChanged,preview,refresh);
+            connect(frequency,&QComboBox::currentIndexChanged,preview,refresh);
+            connect(end,&QDateEdit::dateChanged,preview,refresh);
+            refresh();
+        } else {
+            // Hidden controls keep the dialog as parent and share its lifetime.
+            for(QWidget* w:std::vector<QWidget*>{frequency,end,preview}){w->setParent(v->parentWidget());w->hide();}
+        }
         if (locked) {
             number->setDisabled(true); line->setDisabled(true); date->setDisabled(true); time->setDisabled(true);
             v->addWidget(label("Existing orders lock this service’s route and departure.","muted"));
         }
     },[&]{
-        desk_.schedule({id,str(number->text().toUpper()),str(line->currentText()),
-                        at(date->date(),time->time()),capacity->value()},now_());
-        shiftDay_ = date->date(); shiftFilter_.clear();
-        showPage(Page::Shifts,"Service saved.");
+        int count=1;
+        if(!id && frequency->currentIndex()) {
+            const auto plan=batch();
+            desk_.scheduleMany(plan,now_());count=int(plan.size());shiftDay_=dateOf(plan.front().start);
+        } else {
+            desk_.schedule(service(),now_());shiftDay_=date->date();
+        }
+        shiftFilter_.clear();serviceField_=0;allShiftDays_=false;
+        showPage(Page::Shifts,count==1?"Service saved.":QString("%1 services added.").arg(count));
     });
 }
 } // namespace ui

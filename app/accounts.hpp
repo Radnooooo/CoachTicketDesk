@@ -21,13 +21,15 @@ public:
     Session login(const QString& user, const QString& password) const;
     std::vector<AccountInfo> list(const Session&) const;
     void add(const Session&,const QString& user,Role role,const QString& password);
+    void reset(const Session&,const QString& user,const QString& newPassword);
+    QStringList resetHistory(const Session&) const;
     void enable(const Session&,const QString& user,bool active);
     void change(const Session&,const QString& current,const QString& next);
 private:
     QString file_;
-    QJsonArray entries_;
+    QJsonArray entries_, resets_;
     void checkManager(const Session&) const;
-    void write(const QJsonArray&);
+    void write(const QJsonArray&,const QJsonArray* history=nullptr);
     int find(const QString&) const;
 };
 } // namespace coach

@@ -27,7 +27,7 @@ void Window::today() {
         if(o.status==Status::Disrupted)++needs;
         if(o.status==Status::Waiting && data().depart(o.trip.front())>now)waiting+=o.party;
         if(o.status==Status::Confirmed)
-            for(const auto& leg:o.trip)if(data().depart(leg)/day==now/day)reserved+=o.party;
+            for(const auto& leg:o.trip)if(data().depart(leg)/day==now/day)reserved+=o.activeCount();
     }
     std::stable_sort(departures.begin(),departures.end(),[](auto a,auto b){return a->start<b->start;});
     auto* strip=panel();auto* metrics=row(strip,17,15);

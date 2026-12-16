@@ -2,6 +2,7 @@
 #include "ui.hpp"
 #include <QHeaderView>
 #include <QCheckBox>
+#include <QFileDialog>
 #include <QDialogButtonBox>
 #include <algorithm>
 #include <cstdlib>
@@ -10,7 +11,7 @@ namespace ui {
 QString fareTitle(FareType type){return QStringList{"Adult","Student","Child"}.at(int(type));}
 QString actionTitle(Activity a){
     return QStringList{"Seat hold","Ticket issued","Hold released","Refund","Replacement","Checked in","PDF exported",
-                       "Standby joined","Withdrawn","Standby issued","Disruption","Queue closed","Cancelled service"}.at(int(a));
+                       "Standby joined","Withdrawn","Standby issued","Disruption","Queue closed","Cancelled service","Passenger refund","Check-in undone"}.at(int(a));
 }
 QString methodTitle(Method type){return QStringList{"—","Cash","Card","Self-service","Auto standby"}.at(int(type));}
 QString signedAmount(int amount){return amount<0?QString("−")+money(-amount):amount?QString("+")+money(amount):"—";}
@@ -20,10 +21,10 @@ QString ticketState(const State& s,const Order& o,Minute now) {
         const auto n=std::count_if(o.passes.begin(),o.passes.end(),[](const auto& p){return p.checked;});
         if(s.arrive(o.trip.back())<=now) {
             if(n==0)return "No-show";
-            return size_t(n)==o.passes.size()?"Completed":"Partial trip";
+            return size_t(n)==o.trip.size()*o.activeCount()?"Completed":"Partial trip";
         }
         if(s.depart(o.trip.front())<=now)return n?"In transit":"Missed";
-        if(n)return size_t(n)==o.passes.size()?"Checked in":"Boarding";
+        if(n)return size_t(n)==o.trip.size()*o.activeCount()?"Checked in":"Boarding";
     }
     return QStringList{"Confirmed","Waiting","Refunded","Withdrawn","Disrupted","Rebooked","Closed","On hold","Released"}.at(int(o.status));
 }
@@ -109,8 +110,13 @@ void Window::ticketBook(int id) {
     auto* v=column(&d,20,9);
     auto* top=row();top->addWidget(label("Boarding pass","heading"));top->addStretch();top->addWidget(tag(ref(id)));v->addLayout(top);
     QStringList entries;
-    for(const auto& l:o.trip)for(int i=0;i<o.party;++i)
+    std::vector<int> slotsByRow;
+    for(size_t j=0;j<o.trip.size();++j)for(int i=0;i<o.party;++i) {
+        if(o.riders[i].refunded)continue;
+        const auto& l=o.trip[j];
+        slotsByRow.push_back(int(j)*o.party+i);
         entries<<qs(data().shift(l.shift).number)+"    /    "+qs(o.riders.at(i).name)+"    /    Seat "+QString::number(l.seats.at(i));
+    }
     auto* select=combo(entries);select->setObjectName("passList");select->setAccessibleName("Traveller and coach");v->addWidget(select);
     auto* title=label("","strong");title->setWordWrap(true);title->setMaximumWidth(395);
     auto* times=label("","caption");v->addWidget(title);v->addWidget(times);
@@ -118,7 +124,7 @@ void Window::ticketBook(int id) {
     auto* code=label("","strong");code->setTextInteractionFlags(Qt::TextSelectableByMouse);
     auto* checked=label("","caption");v->addWidget(code,0,Qt::AlignCenter);v->addWidget(checked,0,Qt::AlignCenter);
     auto refresh=[=]{
-        const int i=select->currentIndex();const auto& l=o.trip.at(i/o.party);
+        const int i=slotsByRow.at(select->currentIndex());const auto& l=o.trip.at(i/o.party);
         const auto& p=o.passes.at(i);
         title->setText(endpoints(data(),{l}));
         times->setText(dateText(data().depart(l))+"    "+timeText(data().depart(l))+" → "+timeText(data().arrive(l)));
@@ -154,10 +160,17 @@ void Window::history() {
     auto* all=new QCheckBox("All dates");all->setChecked(historyAll_);date->setDisabled(historyAll_);
     auto* filter=new QLineEdit;filter->setPlaceholderText("Reference, agent or event");filter->setObjectName("logFilter");
     tools->addWidget(date);tools->addWidget(all);tools->addStretch();tools->addWidget(filter,1);body_->addLayout(tools);
-    auto* totals=label("","strong");body_->addWidget(totals);
+    auto* totals=label("","strong");totals->setWordWrap(true);
+    auto* actions=row();actions->addWidget(totals,1);
+    auto* reconcileButton=button("Shift summary","secondary","closeout");
+    auto* download=button("Export CSV","secondary","ledgerExport");
+    actions->addWidget(reconcileButton);actions->addWidget(download);body_->addLayout(actions);
     auto* t=table({"ID","Time","Agent","Booking","Event","Method","Change"},0,4);
     t->setObjectName("ledger");t->setMinimumHeight(445);body_->addWidget(t);
+    // Export exactly the events visible to this role and current filter.
+    auto visible=std::make_shared<std::vector<Log>>();
     auto update=[=]{
+        visible->clear();
         historyDay_=date->date();historyAll_=all->isChecked();date->setDisabled(historyAll_);
         t->setRowCount(0);
         std::int64_t issued=0,refunded=0;
@@ -169,16 +182,52 @@ void Window::history() {
             const auto event=actionTitle(e.kind)+(e.note.empty()?"":" · "+qs(e.note));
             const auto booking=e.order?ref(e.order):e.service?qs(data().shift(e.service).number):"—";
             if(!(booking+" "+event+" "+qs(e.actor)).contains(filter->text().trimmed(),Qt::CaseInsensitive))continue;
+            visible->push_back(e);
             if(e.amount>0)issued+=e.amount;else refunded-=e.amount;
             const int row=t->rowCount();t->insertRow(row);
             cells(t,row,{QString("#%1").arg(i+1),dateOf(e.when).toString("dd MMM ")+timeText(e.when),qs(e.actor),booking,
                          event,methodTitle(e.method),signedAmount(e.amount)});
         }
+        download->setEnabled(!visible->empty());
+        reconcileButton->setEnabled(!visible->empty());
         const auto net=issued-refunded;
         totals->setText("Recorded  "+money(issued)+"         Refunded  "+money(refunded)+"         Net  "+
                         (net<0?"−"+money(-net):money(net))+"        ·    "+QString::number(t->rowCount())+" events");
     };
     connect(date,&QDateEdit::dateChanged,t,update);connect(all,&QCheckBox::toggled,t,update);
     connect(filter,&QLineEdit::textChanged,t,update);update();
+    connect(reconcileButton,&QPushButton::clicked,this,[=]{
+        QDialog d(this);d.setWindowTitle("Shift summary");d.resize(690,438);
+        auto* v=column(&d,18,12);
+        v->addWidget(label("Shift summary","heading"));
+        auto* context=label("Current filters only    ·    "+totals->text(),"caption");
+        context->setWordWrap(true);v->addWidget(context);
+        auto rows=reconcile(*visible);
+        auto* sheet=table({"Operator","Channel","Collected","Returned","Net"},int(rows.size()),0);
+        sheet->setObjectName("summaryGrid");sheet->setMinimumHeight(230);
+        int n=0;
+        for(const auto& entry:rows) {
+            const auto net=entry.in-entry.out;
+            cells(sheet,n++,{qs(entry.actor),methodTitle(entry.method),money(entry.in),money(entry.out),
+                             net<0?"−"+money(-net):money(net)});
+        }
+        if(rows.empty())v->addWidget(label("No monetary entries in this selection.","muted"));
+        v->addWidget(sheet);
+        auto* close=button("Done","secondary","closeSummary");v->addWidget(close,0,Qt::AlignRight);
+        connect(close,&QPushButton::clicked,&d,&QDialog::accept);d.exec();
+    });
+    connect(download,&QPushButton::clicked,this,[=]{
+        const auto path=QFileDialog::getSaveFileName(this,"Export visible activity",
+                        "activity-"+historyDay_.toString(Qt::ISODate)+".csv","CSV (*.csv)");
+        if(path.isEmpty())return;
+        try {
+            require(path.endsWith(".csv",Qt::CaseInsensitive),"Choose a CSV file.");
+            if(store_)require(QFileInfo(path).absoluteDir().canonicalPath()!=QDir(store_->path()).canonicalPath(),
+                               "Save the CSV outside the live station data folder.");
+            exportLedger(*visible,path);
+            totals->setToolTip(path);
+            download->setText("Exported");
+        }catch(const Error& e){notifyError(e);}
+    });
 }
 } // namespace ui

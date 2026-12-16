@@ -159,6 +159,13 @@ int main(int argc,char** argv) {
         click(&w,"navHistory");
         require(get<QTableWidget>(&w,"ledger")->rowCount()>=2,"Recorded simulated sale");
         shot("history");
+        dialogOk=false;
+        QTimer::singleShot(50,[&]{
+            auto* d=QApplication::activeModalWidget();if(!d)return;
+            auto* summary=d->findChild<QTableWidget*>("summaryGrid");dialogOk=summary && summary->rowCount()>0;
+            d->close();
+        });
+        click(&w,"closeout");require(dialogOk,"Inspect simulated cash summary");
         click(&w,"navOrders");
         QTemporaryDir pdfDir;
         require(pdfDir.isValid(),"Ticket directory");
@@ -210,6 +217,18 @@ int main(int argc,char** argv) {
         acceptDialog([](QWidget* d){get<QLineEdit>(d,"serviceNumber")->setText("K515");});
         click(&w,"newService");
         require(dialogOk && desk.data().shifts.back().number=="K515","New service");
+        acceptDialog([](QWidget* d){
+            get<QLineEdit>(d,"serviceNumber")->setText("Z21");
+            get<QComboBox>(d,"frequency")->setCurrentIndex(2);
+            require(get<QLabel>(d,"batchPreview")->text().contains("5 departures"),"Batch preview");
+        });
+        const auto before=desk.data().shifts.size();
+        click(&w,"newService");
+        require(dialogOk && desk.data().shifts.size()==before+5,"Weekly schedule from window");
+        get<QLineEdit>(&w,"serviceFilter")->setText("Z21");click(&w,"filterServices");
+        get<QTableWidget>(&w,"services")->selectRow(0);
+        acceptDialog();click(&w,"deleteService");
+        require(dialogOk && desk.data().shifts.size()==before+4,"Remove an unused service after confirmation");
         click(&w,"navStations");
         acceptDialog([](QWidget* d){get<QLineEdit>(d,"stationName")->setText("长沙");});
         click(&w,"newStation");
@@ -220,6 +239,15 @@ int main(int argc,char** argv) {
         require(dialogOk && desk.data().routes.back().code=="L7","Add route");
         click(&w,"navAdmin");
         shot("dashboard");
+        dialogOk=false;
+        QTimer::singleShot(60,[&]{
+            auto* d=QApplication::activeModalWidget();if(!d)return;
+            auto* grid=d->findChild<QTableWidget*>("trends");
+            dialogOk=grid && grid->rowCount()==7;
+            if(argc>1)d->grab().save(dir.filePath("range.png"));
+            d->close();
+        });
+        click(&w,"dateRange");require(dialogOk,"Inspect seven-day report");
         click(&w,"inspect1");
         get<QSpinBox>(&w,"proposedCapacity")->setValue(35);
         acceptDialog();
@@ -227,9 +255,11 @@ int main(int argc,char** argv) {
         require(dialogOk && desk.data().shift(1).capacity==35,"Confirmed capacity preview");
         click(&w,"navShifts");
         if(get<QCheckBox>(&w,"allDates")->isChecked())get<QCheckBox>(&w,"allDates")->click();
+        get<QDateEdit>(&w,"serviceDate")->setDate(today.addDays(1));
         get<QLineEdit>(&w,"serviceFilter")->setText("X20");
         click(&w,"filterServices");
         get<QTableWidget>(&w,"services")->selectRow(0);
+        require(get<QTableWidget>(&w,"services")->item(0,0)->data(Qt::UserRole).toInt()==2,"Target the dated service, not just X20");
         acceptDialog([&](QWidget* d){
             if (argc>1) d->grab().save(dir.filePath("impact.png"));
         });
@@ -279,6 +309,92 @@ int main(int argc,char** argv) {
         if(argc>1)boarding.grab().save(dir.filePath("gate.png"));
         get<QLineEdit>(&boarding,"scan")->setText(code);click(&boarding,"checkIn");
         require(get<QLabel>(&boarding,"gateResult")->property("failed").toBool(),"Reject duplicate scan");
+        acceptDialog();click(&boarding,"undo_1_0");
+        require(dialogOk && !gateDesk.view(1).scanned(),"Undo from manifest");
+        click(&boarding,"board_1_0");
+        require(gateDesk.view(1).scanned(),"Quick boarding from manifest");
+        click(&boarding,"navOrders");
+        get<QLineEdit>(&boarding,"orderFilter")->setText(code);click(&boarding,"findOrders");
+        acceptDialog([&](QWidget* d){
+            auto* first=d->findChild<QCheckBox*>("refundPerson0");
+            require(first && !first->isEnabled() && !first->isChecked() &&
+                    get<QCheckBox>(d,"refundPerson1")->isChecked(),"Exclude the boarded traveller");
+            if(argc>1)d->grab().save(dir.filePath("partial.png"));
+        });
+        click(&boarding,"refund");
+        require(dialogOk && gateDesk.view(1).activeCount()==1 && gateDesk.view(1).passes[0].checked,
+                "Refund only unboarded passengers");
+        Desk mixed(sample(today),[](const State&){},{Role::Passenger,"rider"});
+        Window personal(mixed,[=]{return now;});personal.show();settle();
+        click(&personal,"day1");
+        get<QSpinBox>(&personal,"party")->setValue(3);click(&personal,"search");
+        auto* cheapest=get<QComboBox>(&personal,"sort");cheapest->setCurrentIndex(1);cheapest->activated(1);settle();
+        click(&personal,"choose");
+        get<QLineEdit>(&personal,"passenger")->setText("Ava");
+        get<QLineEdit>(&personal,"passenger1")->setText("Mira");
+        get<QLineEdit>(&personal,"passenger2")->setText("Cal");
+        get<QComboBox>(&personal,"fareType1")->setCurrentIndex(1);
+        get<QComboBox>(&personal,"fareType2")->setCurrentIndex(2);
+        click(&personal,"confirmBooking");click(&personal,"editDetails");
+        require(get<QLineEdit>(&personal,"passenger1")->text()=="Mira" &&
+                get<QComboBox>(&personal,"fareType2")->currentIndex()==2,"Restore mixed fare input");
+        click(&personal,"seat_0_8");click(&personal,"confirmBooking");click(&personal,"issue");
+        const auto sale=mixed.data().orders.back();
+        require(sale.passes.size()==6 && mixed.data().total(sale)==4140,"Mixed fares on two coaches");
+        get<QLineEdit>(&personal,"orderFilter")->setText("Mira");click(&personal,"findOrders");
+        require(get<QLabel>(&personal,"orderRider1")->text()=="Mira","Find a companion");
+        acceptDialog([&](QWidget* d){
+            get<QCheckBox>(d,"refundPerson0")->click();
+            get<QCheckBox>(d,"refundPerson2")->click();
+            require(get<QLabel>(d,"refundAmount")->text().contains("14.40"),"Exact passenger refund preview");
+        });
+        click(&personal,"refund");
+        require(dialogOk && mixed.data().remaining(mixed.view(sale.id))==2700,"Partial mixed refund");
+        QTimer::singleShot(50,[&]{
+            auto* d=QApplication::activeModalWidget();
+            if(!d)return;
+            auto* passes=d->findChild<QComboBox*>("passList");
+            dialogOk=passes && passes->count()==4 && !passes->itemText(1).contains("Mira");
+            d->close();
+        });
+        dialogOk=false;click(&personal,"showPass");
+        require(dialogOk,"Hide both refunded boarding passes");
+        acceptDialog([&](QWidget* d){
+            get<QDateEdit>(d,"exchangeDate")->setDate(today.addDays(2));
+            get<QCheckBox>(d,"approveChange")->click();
+        });
+        click(&personal,"replan");
+        require(dialogOk && mixed.view(sale.id).status==Status::Rebooked &&
+                mixed.data().orders.back().party==2,"Passenger reschedules active group");
+        // TC-12: preview and commit through the real settings dialog.
+        QTemporaryDir local;require(local.isValid(),"Isolated live profile");
+        Storage storage(local.filePath("desk"));
+        Accounts accounts(storage.path());
+        auto manager=accounts.setup("station","manager-test-pass");
+        auto initial=storage.load(today,false);
+        Desk live(initial,[&](const State& s){storage.save(s);},manager);
+        const auto backup=local.filePath("backup.json");
+        require(QFile::copy(QDir(storage.path()).filePath("desk.json"),backup),"Backup test file");
+        live.station("Extra");
+        const auto beforeRestore=encode(live.data());
+        Window setup(live,[=]{return now;},&storage,&accounts);
+        setup.show();settle();click(&setup,"navSettings");
+        const auto damaged=local.filePath("bad.json");
+        QFile bad(damaged);require(bad.open(QIODevice::WriteOnly),"Invalid fixture");
+        bad.write("{bad-file");bad.close();
+        acceptDialog([&](QWidget* d){
+            auto* edit=get<QLineEdit>(d,"restoreFile");
+            edit->setText(damaged);get<QPushButton>(d,"checkBackup")->click();
+            require(!d->findChild<QCheckBox*>("restoreConsent")->isEnabled() && encode(live.data())==beforeRestore,
+                    "Invalid restore leaves desk unchanged");
+            edit->setText(backup);get<QPushButton>(d,"checkBackup")->click();
+            require(get<QLabel>(d,"restorePreview")->text().contains("81 services"),"Preview validated file");
+            get<QCheckBox>(d,"restoreConsent")->click();
+        });
+        click(&setup,"restore");
+        require(dialogOk && encode(live.data())==encode(initial) &&
+                encode(storage.inspectBackup(QDir(storage.path()).filePath("previous.json")))==beforeRestore,
+                "Restore keeps previous live snapshot");
         std::cout<<"PASS  passenger booking, changes, manual seats, refund, standby and administration\n";
     } catch(const std::exception& e) { std::cerr<<"FAIL  "<<e.what()<<'\n'; return 1; }
 }

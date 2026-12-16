@@ -90,6 +90,7 @@ private:
     bool scanError_=false;
     bool historyAll_=false;
     void settings();
+    void restoreDialog();
     QWidget* bookingDetail(int id);
     void newSale();
     int selectedOrder_=0, orderStatus_=0;
@@ -127,7 +128,9 @@ private:
     QWidget* itinerary(const Trip& trip, bool withSeats);
     void orders(bool queue, bool admin);
     void dashboard();
+    void periodDialog();
     void replan(int id);
+    void refundDialog(int id);
     void saveTicket(int id);
     void cancelService(int id);
     void manageStations();

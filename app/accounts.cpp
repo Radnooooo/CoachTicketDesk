@@ -2,6 +2,7 @@
 #include "accounts.hpp"
 #include <QCryptographicHash>
 #include <QFile>
+#include <QDateTime>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QPasswordDigestor>
@@ -42,6 +43,8 @@ Accounts::Accounts(const QString& directory) : file_(QDir(directory).filePath("a
     require(f.open(QIODevice::ReadOnly),"Cannot open the local account directory.");
     const auto obj=QJsonDocument::fromJson(f.readAll()).object();
     entries_=obj["accounts"].toArray();
+    require(!obj.contains("resets") || obj["resets"].isArray(),"Invalid reset history.");
+    resets_=obj["resets"].toArray();
     require(obj["format"]=="pbkdf2-sha256-600000-v1" && !entries_.isEmpty(),
             "The account directory needs recovery. Sign-in is locked.");
     QSet<QString> names;
@@ -58,15 +61,16 @@ Accounts::Accounts(const QString& directory) : file_(QDir(directory).filePath("a
     }
     require(manager,"No active manager. Restore the local account directory.");
 }
-void Accounts::write(const QJsonArray& next) {
+void Accounts::write(const QJsonArray& next,const QJsonArray* history) {
     QSaveFile file(file_);
-    const auto bytes=QJsonDocument(QJsonObject{{"format","pbkdf2-sha256-600000-v1"},{"accounts",next}}).toJson();
+    const auto bytes=QJsonDocument(QJsonObject{{"format","pbkdf2-sha256-600000-v1"},{"accounts",next},{"resets",history?*history:resets_}}).toJson();
     require(file.open(QIODevice::WriteOnly),"Cannot open account file.");
 #ifndef Q_OS_WIN
     require(file.setPermissions(QFileDevice::ReadOwner|QFileDevice::WriteOwner),"Cannot restrict local account file permissions.");
 #endif
     require(file.write(bytes)==bytes.size() && file.commit(),"Cannot save accounts. No changes applied.");
     entries_=next;
+    if(history)resets_=*history;
 }
 int Accounts::find(const QString& user) const {
     const auto name=canonical(user);
@@ -119,6 +123,29 @@ void Accounts::add(const Session& who,const QString& user,Role role,const QStrin
     auto next=entries_;
     next.append(entry(canonical(user),role,password));
     write(next);
+}
+void Accounts::reset(const Session& who,const QString& user,const QString& newPassword) {
+    checkManager(who);
+    const int i=find(user);
+    require(i>=0 && canonical(user)!=qs(who.user),"Choose a different account.");
+    auto previous=entries_.at(i).toObject();
+    auto record=entry(canonical(user),Role(previous["role"].toInt()),newPassword);
+    record["enabled"]=previous["enabled"];
+    auto next=entries_,history=resets_;
+    next.replace(i,record);
+    // Credential and audit entry are committed together, outside ticket backups.
+    history.append(QJsonObject{{"when",QDateTime::currentDateTimeUtc().toString(Qt::ISODate)},
+                               {"actor",qs(who.user)},{"user",canonical(user)}});
+    write(next,&history);
+}
+QStringList Accounts::resetHistory(const Session& who) const {
+    checkManager(who);
+    QStringList result;
+    for(const auto item:resets_) {
+        const auto record=item.toObject();
+        result.prepend(record["when"].toString()+"    "+record["actor"].toString()+" reset "+record["user"].toString());
+    }
+    return result;
 }
 void Accounts::enable(const Session& who,const QString& user,bool active) {
     checkManager(who);

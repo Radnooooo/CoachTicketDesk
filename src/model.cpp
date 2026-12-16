@@ -140,12 +140,17 @@ void State::validate() const {
         const bool historical = !o.occupied() && o.status!=Status::Waiting;
         validateTrip(*this, o.trip, o.created, o.party, historical);
         const bool standby = o.status == Status::Waiting || o.status == Status::Withdrawn || o.status == Status::Closed;
-        if (o.status==Status::Disrupted || o.status==Status::Rebooked || o.status==Status::Closed)
+        if (o.status==Status::Disrupted || o.status==Status::Closed)
             require(std::any_of(o.trip.begin(),o.trip.end(),[&](const Leg& l){return shift(l.shift).cancelled;}),
                     "A disrupted booking must reference a cancelled service.");
         if (o.status==Status::Rebooked) {
             const auto& next = order(o.replacement);
-            require(next.id>o.id && next.party==o.party && next.name==o.name && next.owner==o.owner && !next.trip.empty() &&
+            const auto people=o.travelling();
+            require(!people.empty() && next.id>o.id && next.party==int(people.size()) && next.name==people.front().name &&
+                    next.owner==o.owner && !next.trip.empty() && next.riders.size()==people.size() &&
+                    std::equal(people.begin(),people.end(),next.riders.begin(),[](const Rider& a,const Rider& b){
+                        return a.name==b.name && a.type==b.type;
+                    }) &&
                     next.status!=Status::Waiting && next.status!=Status::Closed && next.status!=Status::Withdrawn &&
                     replacements.insert(next.id).second, "Invalid replacement order.");
             validateTrip(*this,next.trip,next.created,next.party,true);
@@ -155,10 +160,12 @@ void State::validate() const {
         for (const auto& l : o.trip) {
             require(int(l.seats.size()) == (standby ? 0 : o.party), "Incorrect number of seats.");
             std::set<int> distinct;
-            for (int seat : l.seats) {
+            require(o.riders.size()==size_t(o.party),"Invalid traveller count.");
+            for (size_t index=0;index<l.seats.size();++index) {
+                const int seat=l.seats[index];
                 require(seat >= 1 && seat <= shift(l.shift).capacity && distinct.insert(seat).second,
                         "Invalid or duplicate seat.");
-                if (o.occupied()) {
+                if (o.occupied() && !o.riders[index].refunded) {
                     for (int i = l.from; i < l.to; ++i)
                         require(occupied.emplace(l.shift, i, seat).second, "Seat conflict on this segment.");
                 }

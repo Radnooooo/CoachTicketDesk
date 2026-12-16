@@ -51,6 +51,12 @@ void Desk::commit(State next) {
     save_(next);
     state_ = std::move(next);
 }
+void Desk::restore(State snapshot,Minute now) {
+    require(session_.manager() && !session_.practice,"A local manager is required.");
+    Desk preview(std::move(snapshot),[](const State&){},session_);
+    preview.expire(now);
+    commit(preview.data());
+}
 void Desk::station(std::string name, const std::string& previous) {
     require(session_.manager(), "Manager access required.");
     State next = state_;
@@ -158,8 +164,29 @@ std::vector<int> Desk::refund(int id, Minute now,Method method) {
     require(order.status == Status::Disrupted || next.depart(order.trip.front()) > now, "This shift has departed");
     require(!order.scanned(),"A checked-in ticket cannot be refunded.");
     order.status = Status::Refunded;
-    next.log.push_back({now,session_.user,Activity::Refund,id,0,-next.total(order),channel(method)});
+    next.log.push_back({now,session_.user,Activity::Refund,id,0,-next.remaining(order),channel(method)});
     auto promoted = promote(next, now);
+    commit(std::move(next));
+    return promoted;
+}
+std::vector<int> Desk::refundRiders(int id,const std::vector<int>& indices,Minute now,Method method) {
+    const auto& original=view(id);
+    require(original.status==Status::Confirmed && state_.depart(original.trip.front())>now,
+            "Select an upcoming confirmed booking.");
+    require(!indices.empty() && int(indices.size())<original.activeCount(),
+            "Select some travellers or use Refund booking to refund everyone.");
+    State next=state_;
+    auto& order=editOrder(next,id);
+    for(const int i:indices) {
+        require(i>=0 && i<order.party && !order.riders[i].refunded,"Select an active passenger once.");
+        require(!order.boarded(i),"A checked-in passenger cannot be refunded.");
+        const auto amount=next.groupFare(order.trip,{order.riders[i]});
+        order.riders[i].refunded=true;
+        next.log.push_back({now,session_.user,Activity::PartialRefund,id,0,-amount,channel(method),
+                            "Traveller "+std::to_string(i+1),i});
+    }
+    // Promote after *all* requested seats are released, so groups get a fair chance.
+    auto promoted=promote(next,now);
     commit(std::move(next));
     return promoted;
 }
@@ -201,23 +228,25 @@ Impact Desk::cancel(int shiftId, Minute now) {
 
 int Desk::rebook(int id, Trip replacement, Minute now,Method method) {
     const auto& original = view(id);
-    require(original.status==Status::Disrupted,"Only a disrupted booking can be replaced.");
-    checkTrip(state_,replacement,now,original.party);
+    require(exchangeable(state_,original,now),"Only an unused booking can be changed before departure.");
+    require(!sameJourney(original.trip,replacement),"Choose a different service or date.");
+    auto people=original.travelling();
+    checkTrip(state_,replacement,now,int(people.size()));
     require(sameEndpoints(state_,original.trip,replacement),"Choose the original boarding and destination stations.");
-    State next = state_;
+    State next = exchangeInventory(state_,id);
     auto& old = editOrder(next,id);
     const int reference = nextOrder(next);
     for (auto& l : replacement) {
-        l.seats = recommendSeats(next,l,old.party,Strategy::LowFragmentation,Preference::Together);
+        l.seats = recommendSeats(next,l,int(people.size()),Strategy::LowFragmentation,Preference::Together);
         require(!l.seats.empty(),"This option is no longer available for the entire group.");
     }
-    old.status = Status::Rebooked;
     old.replacement = reference;
-    next.orders.push_back({reference,original.name,original.party,now,std::move(replacement),Status::Confirmed,false,0,original.owner,original.riders});
+    next.orders.push_back({reference,people.front().name,int(people.size()),now,std::move(replacement),Status::Confirmed,false,0,original.owner,people});
     issuePasses(next.orders.back());
-    const int change=next.total(next.orders.back())-state_.total(original);
+    const int change=next.total(next.orders.back())-state_.remaining(original);
     next.log.push_back({now,session_.user,Activity::Exchange,id,0,change,change?channel(method):Method::None,
                         "Replacement "+std::to_string(reference)});
+    promote(next,now);
     commit(std::move(next));
     return reference;
 }
