@@ -1,3 +1,4 @@
+// Select the data directory, establish a session and isolate demonstration data.
 #include "ui.hpp"
 #include <QApplication>
 #include <QMessageBox>
@@ -23,6 +24,7 @@ int main(int argc, char** argv) {
     }
 #endif
     QApplication app(argc,argv);
+    QLocale::setDefault(QLocale(QLocale::English, QLocale::UnitedKingdom));
     app.setApplicationName("CoachTicketDesk");
     app.setOrganizationName("Coach");
     app.setApplicationVersion(COACH_VERSION);
@@ -36,7 +38,15 @@ int main(int argc, char** argv) {
         }
         const auto base=smoke?temp->path():QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
         coach::require(!base.isEmpty(),"Unable to locate the application data folder.");
-        coach::Storage store(QDir(base).filePath("data"));
+        // Keep the installed desktop profile unless a portable desk was requested.
+        auto folder=QDir(base).filePath("data");
+        const auto index=app.arguments().indexOf("--data-dir");
+        if (!smoke && index>=0) {
+            folder=app.arguments().value(index+1);
+            coach::require(!folder.trimmed().isEmpty() && !folder.startsWith("--"),
+                           "Use --data-dir followed by a directory.");
+        }
+        coach::Storage store(folder);
         coach::Accounts accounts(store.path());
         for (;;) {
             app.setQuitOnLastWindowClosed(false);

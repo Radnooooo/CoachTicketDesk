@@ -1,3 +1,4 @@
+// Aggregate service loads by departure date. Count one boarding for each occupied coach leg.
 #include "analytics.hpp"
 #include <algorithm>
 #include <numeric>

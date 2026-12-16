@@ -1,3 +1,4 @@
+// Public timetable plus manager-only maintenance of stations, stops and scheduled services.
 #include "ui.hpp"
 #include <QCheckBox>
 #include <QHeaderView>
@@ -128,9 +129,10 @@ void Window::editRoute(QString previous) {
     });
 }
 void Window::shifts() {
-    header("Services","Browse by departure date, service number or terminal. Booked figures show peak segment occupancy.");
+    const bool manage=user().manager();
+    header(manage?"Services":"Timetable","Times are shown at the first stop. Booked shows the busiest section, including temporary holds.");
     auto* h = row();
-    auto* date = new QDateEdit(shiftDay_);
+    auto* date = dateEdit(shiftDay_);
     date->setCalendarPopup(true); date->setDisplayFormat("dd MMM yyyy");
     date->setObjectName("serviceDate");
     auto* all = new QCheckBox("All dates");
@@ -139,29 +141,44 @@ void Window::shifts() {
     filter->setPlaceholderText("Service number or terminal");
     filter->setObjectName("serviceFilter");
     auto* find = button("Filter","secondary","filterServices");
-    auto* cancel = button("Cancel service","danger","cancelService");
-    cancel->setEnabled(false);
-    cancel->setToolTip("Select a future service in the table first.");
-    auto* add = button("Add service","primary","newService");
-    h->addWidget(date); h->addWidget(all); h->addWidget(filter,1); h->addWidget(find); h->addWidget(add); h->addWidget(cancel);
+    auto* by=combo({"Number or terminal","Origin","Intermediate stop","Terminal","Number"});
+    by->setObjectName("serviceField");by->setCurrentIndex(serviceField_);by->setMinimumWidth(182);
+    by->setAccessibleName("Search field");filter->setAccessibleName("Search timetable");
+    h->addWidget(date);h->addWidget(all);h->addSpacing(6);h->addWidget(by);h->addWidget(filter,1);h->addWidget(find);
     body_->addLayout(h);
-    auto* t = table({"Service","Date","Time","Route","Duration","Booked","Status","Action"},0,3);
+    auto* tools=row();
+    auto* count=label("","strong");tools->addWidget(count);tools->addStretch();
+    QPushButton* cancel=nullptr;
+    if(manage) {
+        auto* add=button("Add service","primary","newService");
+        cancel=button("Cancel service","danger","cancelService");
+        cancel->setEnabled(false);
+        cancel->setToolTip("Select a future service first.");
+        tools->addWidget(cancel);tools->addWidget(add);
+        connect(add,&QPushButton::clicked,this,[=]{ editShift(); });
+    }
+    body_->addLayout(tools);
+    QStringList headings{"Service","Date","Time","Route","Duration","Booked","Status"};
+    if(manage)headings<<"Action";
+    auto* t = table(headings,0,3);
     t->setObjectName("services");
     t->setSelectionMode(QAbstractItemView::SingleSelection);
     auto selected = [=]{
         const auto indexes = t->selectionModel()->selectedRows();
         return indexes.isEmpty()?0:t->item(indexes.front().row(),0)->data(Qt::UserRole).toInt();
     };
-    connect(t,&QTableWidget::itemSelectionChanged,cancel,[=]{
+    if(manage)connect(t,&QTableWidget::itemSelectionChanged,cancel,[=]{
         int id = selected();
         cancel->setEnabled(id && !data().shift(id).cancelled && data().shift(id).start>now_());
     });
-    connect(cancel,&QPushButton::clicked,this,[=]{ if (selected()) cancelService(selected()); });
+    if(manage)connect(cancel,&QPushButton::clicked,this,[=]{ if (selected()) cancelService(selected()); });
     t->setMinimumHeight(522);
     body_->addWidget(t);
     auto update = [=]{
         shiftDay_ = date->date();
         shiftFilter_ = filter->text().trimmed();
+        serviceField_=by->currentIndex();
+        filter->setPlaceholderText(QStringList{"Service number or terminal","Origin","Intermediate stop","Terminal","Service number"}.at(serviceField_));
         allShiftDays_=all->isChecked();date->setDisabled(allShiftDays_);
         t->clearSelection();
         t->setRowCount(0);
@@ -172,7 +189,14 @@ void Window::shifts() {
             const auto& line = data().stops(s.id);
             const auto dest = qs(line.back().station);
             if (!all->isChecked() && dateOf(s.start)!=shiftDay_) continue;
-            if (!qs(s.number).contains(shiftFilter_,Qt::CaseInsensitive) && !dest.contains(shiftFilter_,Qt::CaseInsensitive)) continue;
+            auto match=[&](const std::string& value){return qs(value).contains(shiftFilter_,Qt::CaseInsensitive);};
+            if(!shiftFilter_.isEmpty()) {
+                const bool found=serviceField_==1?match(line.front().station):
+                    serviceField_==2?std::any_of(line.begin()+1,line.end()-1,[&](const Stop& a){return match(a.station);}):
+                    serviceField_==3?match(line.back().station):serviceField_==4?match(s.number):
+                    match(s.number) || match(line.back().station);
+                if(!found)continue;
+            }
             int peak = 0;
             for (int n=0; n+1<int(line.size()); ++n) peak = std::max(peak,booked(data(),s.id,n));
             const int i=t->rowCount();
@@ -184,11 +208,16 @@ void Window::shifts() {
                       QString("%1 / %2").arg(peak).arg(s.capacity),status});
             t->item(i,0)->setData(Qt::UserRole,s.id);
             if (s.cancelled) t->item(i,6)->setForeground(QColor("#aa4035"));
+            QStringList calls;
+            for(const auto& stop:line)calls<<qs(stop.station);
+            t->item(i,3)->setToolTip(calls.join(" → "));
+            if(!manage)continue;
             auto* edit = button("Edit");
             edit->setEnabled(!s.cancelled && s.start>now);
             connect(edit,&QPushButton::clicked,this,[=]{ editShift(s.id); });
             t->setCellWidget(i,7,control(edit));
         }
+        count->setText(t->rowCount()?QString("%1 services").arg(t->rowCount()):"No matches. Try another date or station.");
     };
     connect(&clock_,&QTimer::timeout,t,[=,last=now_()]() mutable {
         const auto now=now_();
@@ -199,6 +228,7 @@ void Window::shifts() {
             const auto& shift=data().shift(id);
             if (shift.start<=now && !shift.cancelled) {
                 t->item(i,6)->setText(qs(statusText(shift,now)));
+                if(!manage)continue;
                 t->cellWidget(i,7)->setDisabled(true);
                 if (selected()==id) cancel->setEnabled(false);
             }
@@ -208,7 +238,7 @@ void Window::shifts() {
     connect(all,&QCheckBox::toggled,t,update);
     connect(find,&QPushButton::clicked,t,update);
     connect(filter,&QLineEdit::returnPressed,t,update);
-    connect(add,&QPushButton::clicked,this,[=]{ editShift(); });
+    connect(by,&QComboBox::currentIndexChanged,t,update);
     update();
 }
 void Window::editShift(int id) {
@@ -218,7 +248,7 @@ void Window::editShift(int id) {
     QStringList codes;
     for (const auto& r : data().routes) codes << qs(r.code);
     auto* line = combo(codes,qs(shift.route));
-    auto* date = new QDateEdit(dateOf(shift.start));
+    auto* date = dateEdit(dateOf(shift.start));
     date->setCalendarPopup(true); date->setDisplayFormat("dd MMM yyyy");
     date->setMinimumDate(dateOf(now_()));
     auto* time = new QTimeEdit(timeOf(shift.start));

@@ -1,3 +1,4 @@
+// Print only validated active tickets, keeping each passenger and leg on the correct pass.
 #include "ui.hpp"
 #include <QPageSize>
 #include <QPainter>

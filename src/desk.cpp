@@ -1,3 +1,4 @@
+// Authorised changes run against a private copy and publish only after durable save.
 #include "desk.hpp"
 #include <algorithm>
 #include <utility>

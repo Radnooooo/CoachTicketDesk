@@ -1,3 +1,4 @@
+// Qt presentation layer. The window owns navigation state while Desk owns bookings.
 #pragma once
 #include "accounts.hpp"
 #include <QPointer>
@@ -32,6 +33,7 @@ QVBoxLayout* column(QWidget* parent, int inset = 0, int gap = 10);
 QHBoxLayout* row(QWidget* parent = nullptr, int inset = 0, int gap = 10);
 QWidget* field(const QString& caption, QWidget* input);
 QComboBox* combo(const QStringList& options, const QString& value = {});
+QDateEdit* dateEdit(QDate value);
 QSpinBox* spin(int low, int high, int value);
 QIcon icon(const QString& type, const QString& color = "#224e4c");
 QWidget* landscape();
@@ -107,6 +109,8 @@ private:
     Trip trip_;
     bool standby_ = false;
     QString passenger_;
+    std::vector<Rider> editing_;
+    int serviceField_ = 0;
     Preference preference_ = Preference::Together;
     Strategy strategy_ = Strategy::LowFragmentation;
     QDate shiftDay_, reportDay_;

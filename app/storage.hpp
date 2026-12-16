@@ -1,3 +1,4 @@
+// Calendar conversions and file access for the desktop client.
 #pragma once
 #include "analytics.hpp"
 #include <QDate>

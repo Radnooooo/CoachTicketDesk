@@ -1,3 +1,4 @@
+// Translate the travel form into a half-open departure window and display live choices.
 #include "ui.hpp"
 #include <QTextDocument>
 #include <algorithm>
@@ -67,11 +68,10 @@ void Window::searchPage() {
     fields->addWidget(field("To",to),5);
     form->fields->addLayout(fields,5);
     fields = row(nullptr,0,10);
-    auto* date = new QDateEdit(dateOf(query_.earliest));
+    auto* date = dateEdit(dateOf(query_.earliest));
     date->setCalendarPopup(true);
     date->setDisplayFormat("dd MMM yyyy");
     date->setMinimumDate(dateOf(now_()));
-    date->setLocale(QLocale(QLocale::English));
     date->setObjectName("date");
     auto* time = new QTimeEdit(timeOf(query_.earliest));
     time->setDisplayFormat("HH:mm");

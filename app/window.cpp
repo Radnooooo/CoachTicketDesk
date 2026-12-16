@@ -1,3 +1,4 @@
+// Coordinate role-aware navigation, unsaved inputs and minute-boundary refreshes.
 #include "ui.hpp"
 #include <QMessageBox>
 #include <QScrollBar>
@@ -58,7 +59,7 @@ void Window::onDeparture(QWidget* scope, Minute when, Action expire) {
 }
 bool Window::allowed(Page to) const {
     switch(to) {
-    case Page::Search: case Page::Settings:return true;
+    case Page::Search: case Page::Settings: case Page::Shifts:return true;
     case Page::Seats:return !trip_.empty();
     case Page::Review:return selectedOrder_>0 && desk_.view(selectedOrder_).status==Status::Pending;
     case Page::Gate: case Page::History:return user().staff();
@@ -99,14 +100,14 @@ void Window::nav() {
         for(auto* b:side_->findChildren<QPushButton*>()) {
             if(!b->property("destination").isValid())continue;
             const auto target=Page(b->property("destination").toInt());
-            const bool active=page_==target || (page_==Page::Seats && target==Page::Search);
+            const bool active=page_==target || ((page_==Page::Seats || page_==Page::Review) && target==Page::Search);
             b->setProperty("kind",active?"active":"nav");
             b->style()->unpolish(b); b->style()->polish(b); b->update();
         }
         return;
     }
     side_ = new QFrame;
-    side_->setFixedWidth(190);
+    side_->setMinimumWidth(196);
     side_->setObjectName("rail");
     auto* v=column(side_,12,3);
     v->setContentsMargins(12,14,12,8);
@@ -116,7 +117,7 @@ void Window::nav() {
     logo->setPixmap(icon("bus","#90ead1").pixmap(34,34));
     brand->addWidget(logo);brand->addWidget(label("Coach","brand"));brand->addStretch();
     v->addLayout(brand);
-    auto* descriptor=label(user().practice?"PRACTICE   /   OFFLINE":"LOCAL   /   OFFLINE","section");
+    auto* descriptor=label(user().practice?"PRACTICE  /  OFFLINE":"LOCAL   /   OFFLINE","section");
     descriptor->setIndent(8);v->addWidget(descriptor);v->addSpacing(6);
     auto section=[&](QString name){
         v->addSpacing(11);
@@ -132,6 +133,7 @@ void Window::nav() {
     section(user().staff()?"TICKET DESK":"TRAVEL");
     link(Page::Today,"dash","Today","navToday");
     link(Page::Search,"search",user().staff()?"Sell tickets":"Find a journey","navSearch");
+    if(!user().manager())link(Page::Shifts,"bus","Timetable","navShifts");
     link(Page::Bookings,"ticket","My tickets","navBookings");
     link(Page::Queue,"clock","Waiting list","navQueue");
     link(Page::Orders,"ticket","Bookings","navOrders");
@@ -154,7 +156,13 @@ void Window::nav() {
     auto* leave=button(user().practice?"  Exit practice":"  Sign out","nav","signOut");
     leave->setIcon(icon("logout","#b9dfd9"));v->addWidget(leave);
     connect(leave,&QPushButton::clicked,this,[this]{ signedOut_=true; close(); });
-    shell_->insertWidget(0,side_);
+    // The sign-out button remains reachable on smaller or scaled displays.
+    auto* rail=new QScrollArea;
+    rail->setWidgetResizable(true);
+    rail->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    rail->setFixedWidth(210);
+    rail->setWidget(side_);
+    shell_->insertWidget(0,rail);
 }
 void Window::showPage(Page page, const QString& message) {
     require(allowed(page),"This workspace is unavailable for your role.");

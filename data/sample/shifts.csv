@@ -1,0 +1,10 @@
+id,date_offset,number,departure,origin,terminal,journey_minutes,capacity,booked_peak,cancelled
+1,tomorrow,C101,08:00,Edinburgh,Aberdeen,198,32,7,no
+2,tomorrow,X20,09:05,Edinburgh,Aberdeen,165,24,5,no
+3,tomorrow,T14,09:20,Edinburgh,Dundee,100,20,2,no
+4,tomorrow,N25,11:35,Dundee,Inverness,235,24,1,no
+5,tomorrow,X42,13:40,Edinburgh,Aberdeen,165,4,4,no
+6,tomorrow,C103,16:20,Edinburgh,Aberdeen,198,32,2,no
+7,tomorrow,S11,09:25,Glasgow,Inverness,240,28,0,no
+8,tomorrow,R80,15:00,Aberdeen,Edinburgh,193,32,0,no
+9,tomorrow,G12,06:00,Glasgow,Edinburgh,75,24,0,no

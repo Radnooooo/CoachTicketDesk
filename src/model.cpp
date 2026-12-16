@@ -1,3 +1,4 @@
+// Validate the entire persisted graph, including historical tickets and cross-order seat conflicts.
 #include "desk.hpp"
 #include <algorithm>
 #include <cctype>
@@ -125,6 +126,8 @@ void State::validate() const {
         require(service.capacity >= 1 && service.capacity <= maxSeats, "Capacity must be 1 to 80.");
     }
     lastId = 0;
+    // An A-to-B and a B-to-C ticket may reuse one seat. Only the same
+    // (service, traversed segment, seat) may never be sold twice.
     std::set<std::tuple<int,int,int>> occupied;
     std::set<std::tuple<int,int,int,std::string,std::string>> queued;
     std::set<int> replacements;

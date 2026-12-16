@@ -1,3 +1,4 @@
+// Authentication boundary for the desktop profiles. The initial manager provisions the local desk.
 #pragma once
 #include "storage.hpp"
 #include <QJsonArray>

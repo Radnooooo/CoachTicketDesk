@@ -1,3 +1,4 @@
+// Preview affected passengers and compare replacement journeys with their exact fare change.
 #include "ui.hpp"
 #include <QFileDialog>
 #include <QHeaderView>

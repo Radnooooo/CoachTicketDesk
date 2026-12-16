@@ -1,3 +1,4 @@
+// Local credentials, roles and account changes are separate from timetables and ticket backups.
 #include "accounts.hpp"
 #include <QCryptographicHash>
 #include <QFile>
@@ -92,6 +93,7 @@ Session Accounts::login(const QString& user,const QString& password) const {
     const auto expected=i<0?QByteArray(32,0):QByteArray::fromHex(v["key"].toString().toLatin1());
     require(password.size()<=128,"Check your username and passphrase.");
     const auto actual=derive(password,salt);
+    // Compare all derived bytes, including on an unsuccessful lookup.
     unsigned int delta=0;
     for(int j=0;j<32;++j) delta|=unsigned(static_cast<unsigned char>(actual.at(j)^expected.at(j)));
     require(i>=0 && delta==0 && v["enabled"].toBool(),"Check your username and passphrase or contact the desk manager.");

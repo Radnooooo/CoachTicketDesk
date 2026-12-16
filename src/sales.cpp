@@ -1,3 +1,4 @@
+// Calculate fares in pence, validate issued tickets and enforce hold and boarding windows.
 #include "desk.hpp"
 #include <algorithm>
 #include <random>

@@ -1,3 +1,4 @@
+// Role-filtered order search and ticket actions. Desk rechecks permissions at commit time.
 #include "ui.hpp"
 #include <QHeaderView>
 #include <QTableView>
@@ -153,7 +154,7 @@ void Window::orders(bool queue,bool staff) {
                        QStringList{"All statuses","Confirmed","On hold","Released","Disrupted","Rebooked","Refunded","Checked in","Boarding","In transit","No-show","Missed","Completed","Partial trip"});
     display->setCurrentIndex(orderStatus_<display->count()?orderStatus_:0);
     display->setObjectName("orderState");display->setMinimumWidth(125);display->setAccessibleName("Status");
-    auto* date=new QDateEdit(orderDay_.isValid()?orderDay_:QDate(1900,1,1));
+    auto* date=dateEdit(orderDay_.isValid()?orderDay_:QDate(1900,1,1));
     date->setMinimumDate(QDate(1900,1,1));date->setSpecialValueText("All dates");date->setCalendarPopup(true);
     date->setDisplayFormat("dd MMM yy");date->setObjectName("orderDay");date->setAccessibleName("First departure date");
     date->calendarWidget()->setCurrentPage(dateOf(now_()).year(),dateOf(now_()).month());

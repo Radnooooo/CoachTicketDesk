@@ -1,3 +1,4 @@
+// Render live occupancy and run capacity previews on an isolated copy of the inventory.
 #include "ui.hpp"
 #include <QTimer>
 #include <QFileDialog>
@@ -45,7 +46,7 @@ void Window::dashboard() {
         body_->addWidget(alert);
     }
     auto* tools = row();
-    auto* dayInput = new QDateEdit(reportDay_);
+    auto* dayInput = dateEdit(reportDay_);
     dayInput->setCalendarPopup(true);
     dayInput->setDisplayFormat("ddd dd MMM yyyy");
     dayInput->setObjectName("reportDate");

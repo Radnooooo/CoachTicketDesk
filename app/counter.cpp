@@ -1,3 +1,4 @@
+// Staff landing page with service pressure and shortcuts to the affected records.
 #include "ui.hpp"
 #include <QHeaderView>
 #include <algorithm>

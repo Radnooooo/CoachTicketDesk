@@ -1,3 +1,4 @@
+// Calculate the effect of a cancellation before the manager confirms it.
 #include "desk.hpp"
 #include <algorithm>
 #include <cstdlib>

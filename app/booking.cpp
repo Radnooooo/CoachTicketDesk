@@ -1,3 +1,4 @@
+// Collect passengers and one seat per coach before requesting a time-limited hold.
 #include "ui.hpp"
 #include <QTabWidget>
 #include <QCheckBox>
@@ -39,6 +40,10 @@ void Window::checkout() {
         auto* type=combo({"Adult","Student · 80%","Child · 50%"});
         type->setObjectName("fareType"+QString::number(i));type->setMinimumWidth(145);
         type->setAccessibleName(name->placeholderText()+" fare");
+        if(i<int(editing_.size())) {
+            name->setText(qs(editing_[i].name));
+            type->setCurrentIndex(int(editing_[i].type));
+        }
         names.push_back(name);types.push_back(type);
         line->addWidget(label(QString::number(i+1),"caption"));
         line->addWidget(name,1);line->addWidget(type);passengers->addLayout(line);
@@ -161,12 +166,13 @@ void Window::checkout() {
                 });
             }
         }
-        auto recommend = [=]{
+        auto applySeats = [=](bool keep){
             preference_ = Preference(preference->currentIndex());
             explanation->setText("Select any free seat to change the recommendation.");
             for (int i = 0; i<int(trip_.size()); ++i) {
                 auto& l = trip_[i];
-                auto free = recommendSeats(data(),l,query_.party,strategy_,preference_);
+                auto free = keep && !l.seats.empty() ? l.seats :
+                            recommendSeats(data(),l,query_.party,strategy_,preference_);
                 l.seats = free;
                 for (int n=1; n<=data().shift(l.shift).capacity; ++n) {
                     auto* seat = tabs->findChild<QPushButton*>(QString("seat_%1_%2").arg(i).arg(n));
@@ -177,10 +183,13 @@ void Window::checkout() {
             }
             checkGroup();
         };
+        auto recommend=[=]{applySeats(false);};
         connect(autoPick,&QPushButton::clicked,this,recommend);
         connect(preference,&QComboBox::activated,this,recommend);
-        recommend();
+        applySeats(!editing_.empty());
     }
+    dirty_=!editing_.empty();
+    editing_.clear();
     auto* total = row();
     auto* price=label(money(data().groupFare(trip_,travellers())),"price");
     total->addWidget(label(QString("%1 traveller%2").arg(query_.party).arg(query_.party==1?"":"s"),"strong"));

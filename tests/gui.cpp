@@ -71,7 +71,24 @@ int main(int argc,char** argv) {
         Desk visitor(sample(today),[](const State&){},{Role::Passenger,"casey"});
         Window self(visitor,[=]{return now;}); self.show(); settle();
         require(!self.findChild<QPushButton*>("navOrders") && !self.findChild<QPushButton*>("navAdmin"),"Passenger isolation");
-        bool denied=false;try{self.showPage(Page::Shifts);}catch(const Error&){denied=true;}
+        // TC-05: viewing the public timetable grants no service management access.
+        auto readOnly=[&](Window& window) {
+            click(&window,"navShifts");
+            auto* list=get<QTableWidget>(&window,"services");
+            require(list->columnCount()==7 && !window.findChild<QPushButton*>("newService") &&
+                    !window.findChild<QPushButton*>("cancelService"),"Timetable must be read-only");
+            require(get<QDateEdit>(&window,"serviceDate")->locale().language()==QLocale::English,"English date editor");
+            auto* term=get<QLineEdit>(&window,"serviceFilter");
+            term->setText("Aberdeen");click(&window,"filterServices");
+            require(list->rowCount()==4,"Read-only terminal query");
+            term->setText("C101");click(&window,"filterServices");
+            get<QCheckBox>(&window,"allDates")->click();
+            require(list->rowCount()==9 && list->item(0,6)->text()=="This shift has departed","Public departure status");
+            term->setText("Dundee");get<QComboBox>(&window,"serviceField")->setCurrentIndex(2);
+            require(list->rowCount()==27,"Intermediate stops only");
+        };
+        readOnly(self);
+        bool denied=false;try{self.showPage(Page::Routes);}catch(const Error&){denied=true;}
         require(denied,"Reject direct navigation outside role");
         click(&self,"navBookings");
         require(!self.findChild<QPushButton*>("refund"),"No unrelated orders");
@@ -130,6 +147,11 @@ int main(int argc,char** argv) {
         click(&w,"confirmBooking");
         require(desk.data().orders.back().status==Status::Pending,"Seat hold");
         shot("review");
+        const int firstHold=desk.data().orders.back().id;
+        click(&w,"editDetails");
+        require(desk.view(firstHold).status==Status::Voided && get<QPushButton>(&w,"seat_0_8")->isChecked() &&
+                get<QLineEdit>(&w,"passenger1")->text()=="Riley Quinn","Edit hold retains travellers and seats");
+        click(&w,"confirmBooking");
         click(&w,"issue");
         const auto id=desk.data().orders.back().id;
         require(desk.data().order(id).name=="Taylor Quinn" && desk.data().order(id).trip[0].seats.back()==8,"Manual selection persisted");
@@ -245,7 +267,9 @@ int main(int argc,char** argv) {
                 "Update open service table at departure");
         Desk gateDesk(sample(today),[](const State&){},{Role::Clerk,"morgan"});
         Window boarding(gateDesk,[&]{return at(today.addDays(1),QTime(7,35));});boarding.show();settle();
+        readOnly(boarding);
         click(&boarding,"navGate");
+        require(get<QLabel>(&boarding,"gateResult")->property("state")=="info","Neutral initial check-in");
         auto* gate=get<QComboBox>(&boarding,"gateService");
         gate->setCurrentIndex(gate->findData(1));gate->activated(gate->currentIndex());settle();
         const auto& booking=gateDesk.data().order(1);

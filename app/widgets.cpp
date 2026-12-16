@@ -1,3 +1,4 @@
+// Shared accessible forms, tables, calendar controls and visual states.
 #include "ui.hpp"
 #include <QApplication>
 #include <algorithm>
@@ -61,6 +62,14 @@ QComboBox* combo(const QStringList& options, const QString& value) {
     c->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     c->setMinimumContentsLength(5);
     return c;
+}
+QDateEdit* dateEdit(QDate value) {
+    // The English timetable must not inherit the OS language on mixed-locale PCs.
+    auto* date=new QDateEdit(value);
+    date->setLocale(QLocale(QLocale::English,QLocale::UnitedKingdom));
+    date->setDisplayFormat("ddd dd MMM yyyy");
+    date->setCalendarPopup(true);
+    return date;
 }
 QSpinBox* spin(int low, int high, int value) {
     auto* s = new QSpinBox;
@@ -185,8 +194,14 @@ QString theme() {
     #eyebrow { color:#517373; font-size:11px; letter-spacing:1px; font-weight:650; }
     #coachCabin { background:#f6faf9; border:2px solid #c8dcd8; border-radius:23px; }
     #frontGlass { border-top:4px solid #99b9b6; color:#486662; padding-top:4px; font-size:11px; }
-    #gateResult { background:#def3eb; color:#075349; padding:9px; border-radius:6px; }
-    #gateResult[failed="true"] {background:#fce9e4;color:#943d2a;}
+    QCheckBox { color:#244847; spacing:8px; min-height:30px; }
+    QCheckBox::indicator { width:16px; height:16px; border:2px solid #72918e; border-radius:5px; background:white; }
+    QCheckBox::indicator:checked { background:#087565; border-color:#087565; image:url(:/resources/check.xpm); }
+    QCheckBox::indicator:hover, QCheckBox::indicator:focus { border-color:#0c61aa; }
+    QCheckBox::indicator:disabled { border-color:#bfcfce; background:#e4ecec; }
+    #gateResult { background:#e6eff6; color:#274a68; padding:12px; border-radius:8px; }
+    #gateResult[state="ok"] {background:#def3eb; color:#075349;}
+    #gateResult[state="error"] {background:#fce9e4;color:#943d2a;}
     #separation, #callout { background:#fff3dd; color:#814907; padding:9px; border-radius:6px; }
     #rule { background:#dce7e6; }
     QPushButton[kind="link"] { background:transparent; border:0; color:#087868; padding:0 6px; }
@@ -196,7 +211,7 @@ QString theme() {
     QTableView::item { padding:3px; border-bottom:1px solid #e5edec; }
     QTableView::item:selected { background:#def3ea; color:#0c5147; }
     #brand { color: white; font-size: 24px; font-weight: bold; }
-    #section { color: #94b7b6; font-size: 11px; font-weight: 600; letter-spacing: 1.6px; }
+    #section { color: #94b7b6; font-size: 11px; font-weight: 600; letter-spacing: 1px; }
     #railText { color: #b5cecb; font-size: 13px; }
     #panel { background: white; border: 1px solid #dee7e7; border-radius: 10px; }
     QPushButton { border: 1px solid #cadaDA; background: #fff; color: #18534f; padding: 0 14px;

@@ -1,4 +1,6 @@
 #include "accounts.hpp"
+#include "../cli/storage.hpp"
+#include <QJsonDocument>
 #include <QCoreApplication>
 #include <QFile>
 #include <QTemporaryDir>
@@ -31,11 +33,23 @@ int main(int argc, char** argv) {
                 users.login("agent","another-test-pass").role==Role::Clerk,"Change passphrase");
         QFile protectedFile(QDir(dir).filePath("accounts.json"));
         require(protectedFile.open(QIODevice::ReadOnly) && !protectedFile.readAll().contains("test-pass"),"No clear text password");
+        protectedFile.close();
+        // Cross-check the Qt credential implementation against the standard C++ client.
+        const auto shared=std::filesystem::u8path(dir.toStdString());
+        {
+            console::Files consoleDesk(shared);
+            require(consoleDesk.login("agent","another-test-pass").role==Role::Clerk,"Read Qt passphrase");
+            consoleDesk.create("console01",std::string(88,'k'),Role::Passenger);
+            require(blockedCommand([&]{Storage locked(dir);}),"Qt refuses a live console lock");
+        }
+        require(Accounts(dir).login("console01",QString(88,'k')).role==Role::Passenger,"Read console passphrase");
         const QDate dayOne(2026,12,31);
         QByteArray expected;
         {
             Storage store(dir);
             auto s = store.load(dayOne);
+            require(!QJsonDocument::fromJson(encode(s)).isNull(),"Standard JSON readable by Qt");
+            require(blockedCommand([&]{console::Files locked(shared);}),"Console refuses a live Qt lock");
             Desk self(s,[](const State&){},passenger);
             auto mine=self.buy({{1,0,4,{}}},1,"Alex",at(dayOne));
             require(self.view(mine).owner==passenger.user && blockedCommand([&]{self.view(7);}) &&
@@ -71,9 +85,18 @@ int main(int argc, char** argv) {
             shop.buy({{1,0,4,{}}},1,"林雨",at(dayOne));
             require(store.warning().isEmpty(), "CSV warning");
         }
+        {
+            console::Files portable(shared);
+            auto s=portable.load(at(dayOne));
+            require(s.orders.back().name=="林雨","Read Qt booking in CLI");
+            Desk client(s,[&](const State& next){portable.save(next);},agent);
+            expected=encode(s);
+            client.buy({{1,0,4,{}}},1,"CLI interchange",at(dayOne));
+        }
         Storage store(dir);
         auto reloaded = store.load(dayOne.addDays(3));
-        require(reloaded.orders.back().name == "林雨" && dateOf(reloaded.shift(1).start) == dayOne.addDays(1),
+        require(reloaded.orders.back().name=="CLI interchange","Read CLI update in Qt");
+        require(reloaded.orders.at(reloaded.orders.size()-2).name == "林雨" && dateOf(reloaded.shift(1).start) == dayOne.addDays(1),
                 "Persistence across a new local date");
         for (const auto file : {"shifts.csv","waitlist.csv"}) {
             QFile csv(QDir(dir).filePath(file));

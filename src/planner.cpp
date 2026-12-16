@@ -1,3 +1,4 @@
+// Find direct and one-change journeys using segment availability at the passenger boarding stop.
 #include "desk.hpp"
 #include <algorithm>
 #include <map>

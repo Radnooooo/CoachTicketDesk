@@ -1,3 +1,4 @@
+// Read-only projections of inventory, waiting groups and fare totals, with no UI dependencies.
 #pragma once
 #include "desk.hpp"
 

@@ -1,3 +1,4 @@
+// Check a boarding number against the selected dated coach and display its manifest.
 #include "ui.hpp"
 #include <QHeaderView>
 #include <algorithm>
@@ -6,7 +7,7 @@ namespace ui {
 void Window::gate() {
     header("Check-in","Select the coach departure. Type the ticket number or use a scanner in keyboard mode.");
     auto* toolbar=row();
-    auto* dayPicker=new QDateEdit(gateDay_);dayPicker->setDisplayFormat("ddd dd MMM yyyy");dayPicker->setCalendarPopup(true);
+    auto* dayPicker=dateEdit(gateDay_);dayPicker->setDisplayFormat("ddd dd MMM yyyy");dayPicker->setCalendarPopup(true);
     dayPicker->setObjectName("gateDay");toolbar->addWidget(field("Service start date",dayPicker));
     auto* services=combo({});services->setObjectName("gateService");
     std::vector<const Shift*> dayServices;
@@ -31,7 +32,8 @@ void Window::gate() {
     auto* result=label(scanResult_.isEmpty()?"Check-in opens 60 minutes before each traveller’s boarding time.":scanResult_,
                         scanResult_.isEmpty()?"muted":scanError_?"error":"success");
     result->setWordWrap(true);result->setObjectName("gateResult");
-    result->setProperty("failed",scanError_);body_->addWidget(result);
+    result->setProperty("state",scanResult_.isEmpty()?"info":scanError_?"error":"ok");
+    result->setProperty("failed",!scanResult_.isEmpty() && scanError_);body_->addWidget(result);
     auto scan=[=]{
         const auto code=str(input->text().toUpper());
         try {

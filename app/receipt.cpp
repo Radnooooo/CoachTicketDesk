@@ -1,3 +1,4 @@
+// Review a held itinerary, issue tickets and make recorded desk activity inspectable.
 #include "ui.hpp"
 #include <QHeaderView>
 #include <QCheckBox>
@@ -65,7 +66,30 @@ void Window::review() {
     auto* submit=button(o.party==1?"Issue ticket   ·   "+amount:"Issue tickets   ·   "+amount,"primary","issue");
     submit->setMinimumHeight(44);v->addWidget(submit);
     auto* release=button("Release seats","secondary","release");
-    v->addWidget(release);
+    auto* edit=button("Edit details","secondary","editDetails");
+    auto* actions=row();
+    actions->addWidget(edit);actions->addWidget(release);v->addLayout(actions);
+    connect(edit,&QPushButton::clicked,this,[=]{
+        try {
+            // Release first. A standby promotion can consume seats from this hold.
+            desk_.release(o.id,now_());
+            trip_=o.trip;editing_=o.riders;standby_=false;returnPage_=Page::Search;
+            query_.party=o.party;
+            query_.from=data().stops(trip_.front().shift).at(trip_.front().from).station;
+            query_.to=data().stops(trip_.back().shift).at(trip_.back().to).station;
+            query_.earliest=at(dateOf(data().depart(trip_.front())));
+            query_.until=query_.earliest+day;
+            bool changed=false;
+            for(auto& leg:trip_) {
+                const auto free=available(data(),leg);
+                if(std::any_of(leg.seats.begin(),leg.seats.end(),[&](int seat){
+                    return std::find(free.begin(),free.end(),seat)==free.end();
+                })) {leg.seats.clear();changed=true;}
+            }
+            showPage(Page::Seats,changed?"Seats changed after release. Check availability or choose another journey.":
+                                        "Hold released. Review your changes to reserve seats again.");
+        } catch(const Error& e){notifyError(e);}
+    });
     columns->addWidget(sheet,11,Qt::AlignTop);body_->addLayout(columns);
     connect(submit,&QPushButton::clicked,this,[=]{
         try{
@@ -125,7 +149,7 @@ void Window::receipt(int id) {
 }
 void Window::history() {
     header("Activity","Station history and simulated entries by transaction date.");
-    auto* tools=row();auto* date=new QDateEdit(historyDay_);
+    auto* tools=row();auto* date=dateEdit(historyDay_);
     date->setCalendarPopup(true);date->setDisplayFormat("ddd dd MMM yyyy");date->setObjectName("ledgerDay");
     auto* all=new QCheckBox("All dates");all->setChecked(historyAll_);date->setDisabled(historyAll_);
     auto* filter=new QLineEdit;filter->setPlaceholderText("Reference, agent or event");filter->setObjectName("logFilter");

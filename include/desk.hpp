@@ -1,3 +1,4 @@
+// Public domain model. IDs survive persistence, while references expire after a successful Desk command.
 #pragma once
 
 #include <cstdint>
@@ -98,6 +99,7 @@ struct State {
     int fare(const Trip& trip) const;
     int total(const Order& order) const;
     int groupFare(const Trip& trip,const std::vector<Rider>& riders) const;
+    // Throws Error for any invalid reference, fare, seat assignment or ticket history.
     void validate() const;
 };
 struct Query {
@@ -148,12 +150,14 @@ public:
     int buy(Trip trip, int party, const std::string& name, Minute now,
             Strategy strategy = Strategy::LowFragmentation);
     int join(Leg leg, int party, const std::string& name, Minute now,std::vector<Rider> people={});
+    // Held seats count against availability. No pass is issued until settlement.
     int hold(Trip trip,std::vector<Rider> people,Minute now);
     void settle(int id,Method method,Minute now);
     void release(int id,Minute now);
     bool expire(Minute now);
     Scan checkIn(int service,const std::string& pass,Minute now);
     void recordExport(int order,Minute now);
+    // Returns the IDs promoted from standby by this same transaction.
     std::vector<int> refund(int id, Minute now, Method method=Method::Cash);
     void withdraw(int id, Minute now);
     Impact cancel(int shiftId, Minute now);

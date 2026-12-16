@@ -1,3 +1,4 @@
+// Encode the opaque boarding reference only. Personal details stay in the desk records.
 #include "ui.hpp"
 #include <QPainter>
 #include <array>
@@ -45,6 +46,8 @@ Bytes encodeId(const std::string& id) {
         for(int j=degree;j>0;--j)generator[j]^=product(generator[j-1],factor);
         factor=product(factor,2);
     }
+    // Polynomial division over GF(256). Append the seven remaining bytes
+    // after the payload so a scanner can correct damaged symbols.
     auto remainder=data;
     for(int i=0;i<19;++i) {
         const int lead=remainder[i];

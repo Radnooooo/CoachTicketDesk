@@ -1,3 +1,4 @@
+// Keep account administration and practice sessions separate from passenger sales.
 #include "ui.hpp"
 #include <QApplication>
 #include <QFileDialog>
