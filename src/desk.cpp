@@ -116,6 +116,19 @@ int Desk::buy(Trip trip, int party, const std::string& name, Minute now, Strateg
 int Desk::hold(Trip trip,std::vector<Rider> people,Minute now) {
     return book(std::move(trip),std::move(people),now,Strategy::LowFragmentation,true);
 }
+int Desk::holdReturn(Trip outbound,Trip inbound,std::vector<Rider> people,Minute now) {
+    // Reuse both one-way validations without ever publishing a half-booking.
+    Desk temp(state_,[](const State&){},session_);
+    const int out=temp.hold(std::move(outbound),people,now);
+    const int back=temp.hold(std::move(inbound),people,now);
+    auto& a=editOrder(temp.state_,out);
+    auto& b=editOrder(temp.state_,back);
+    a.partner=back;b.partner=out;b.inbound=true;
+    b.holdUntil=a.holdUntil;
+    require(fitsPartner(temp.state_,a,a.trip),"Choose a return after the outward arrival.");
+    commit(std::move(temp.state_));
+    return out;
+}
 int Desk::book(Trip trip,std::vector<Rider> people,Minute now,Strategy strategy,bool pending) {
     const int party=int(people.size());
     checkTrip(state_, trip, now, party);
@@ -220,6 +233,13 @@ Impact Desk::cancel(int shiftId, Minute now) {
             }
         }
     }
+    // A hold across two directions is indivisible. Issued directions stay
+    // independently usable if the other coach is subsequently cancelled.
+    for(auto& o:next.orders)if(o.status==Status::Pending && o.partner &&
+            next.order(o.partner).status==Status::Voided) {
+        o.status=Status::Voided;o.holdUntil=0;
+        next.log.push_back({now,session_.user,Activity::Release,o.id,shiftId});
+    }
     // Release all legs of disrupted tickets before processing other coaches.
     promote(next,now);
     commit(std::move(next));
@@ -233,6 +253,7 @@ int Desk::rebook(int id, Trip replacement, Minute now,Method method) {
     auto people=original.travelling();
     checkTrip(state_,replacement,now,int(people.size()));
     require(sameEndpoints(state_,original.trip,replacement),"Choose the original boarding and destination stations.");
+    require(fitsPartner(state_,original,replacement),"Choose a journey that fits the linked direction.");
     State next = exchangeInventory(state_,id);
     auto& old = editOrder(next,id);
     const int reference = nextOrder(next);
@@ -241,7 +262,13 @@ int Desk::rebook(int id, Trip replacement, Minute now,Method method) {
         require(!l.seats.empty(),"This option is no longer available for the entire group.");
     }
     old.replacement = reference;
+    old.partner=0;old.inbound=false;
     next.orders.push_back({reference,people.front().name,int(people.size()),now,std::move(replacement),Status::Confirmed,false,0,original.owner,people});
+    if(original.partner) {
+        auto& fresh=next.orders.back();
+        fresh.partner=original.partner;fresh.inbound=original.inbound;
+        editOrder(next,original.partner).partner=reference;
+    }
     issuePasses(next.orders.back());
     const int change=next.total(next.orders.back())-state_.remaining(original);
     next.log.push_back({now,session_.user,Activity::Exchange,id,0,change,change?channel(method):Method::None,

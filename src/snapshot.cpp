@@ -18,7 +18,7 @@ int statusIndex(const std::string& value) {
 State parseSnapshot(const std::string& bytes,Minute offset) {
     const auto root=Json::parse(bytes);
     const int schema=root["schema"].number();
-    require(schema>=1 && schema<=5,"Unsupported ticket file version.");
+    require(schema>=1 && schema<=6,"Unsupported ticket file version.");
     State state;
     for (const auto& item : root["stations"].items()) state.stations.push_back(item.text());
     for (const auto& item : root["routes"].items()) {
@@ -60,6 +60,7 @@ State parseSnapshot(const std::string& bytes,Minute offset) {
             }
             o.holdUntil=v["until"].number();
         } else migrateRiders(o);
+        if(schema>=6){o.partner=v["partner"].number();o.inbound=v["inbound"].flag();}
         state.orders.push_back(o);
     }
     if(schema>=4)for(const auto& item:root["history"].items()) {
@@ -93,12 +94,12 @@ std::string snapshot(const State& s) {
         Json::List people,passes;
         for(const auto& r:o.riders)people.push_back(Json::Object{{"name",r.name},{"type",int(r.type)},{"refunded",r.refunded}});
         for(const auto& p:o.passes)passes.push_back(Json::Object{{"code",p.code},{"checked",int(p.checked)}});
-        orders.push_back(Json::Object{{"people",people},{"passes",passes},{"until",int(o.holdUntil)},{"id",o.id},{"name",o.name},{"party",o.party},{"created",int(o.created)},
+        orders.push_back(Json::Object{{"people",people},{"passes",passes},{"until",int(o.holdUntil)},{"partner",o.partner},{"inbound",o.inbound},{"id",o.id},{"name",o.name},{"party",o.party},{"created",int(o.created)},
                              {"trip",trip},{"status",statuses.at(int(o.status))},{"promoted",o.promoted},{"replacement",o.replacement},{"owner",o.owner}});
     }
     for(const auto& e:s.log)history.push_back(Json::Object{{"when",int(e.when)},{"actor",e.actor},{"kind",int(e.kind)},
         {"order",e.order},{"service",e.service},{"amount",e.amount},{"method",int(e.method)},{"note",e.note},{"rider",e.rider}});
-    return Json(Json::Object{{"schema",5},{"history",history},{"stations",stations},{"routes",routes},
+    return Json(Json::Object{{"schema",6},{"history",history},{"stations",stations},{"routes",routes},
                                 {"shifts",shifts},{"orders",orders}}).dump()+"\n";
 }
 

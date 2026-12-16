@@ -179,6 +179,7 @@ QString theme() {
     QLabel#time { font-size: 24px; font-weight: 650; }
     QLabel#price { font-size: 21px; font-weight: 700; }
     QLabel#mint, QLabel#amber, QLabel#slate { border-radius: 6px; font-size: 12px; font-weight: 600; padding: 4px 8px; }
+    QLabel#currentStep {color:white;background:#08685e;font-size:12px;font-weight:600;padding:4px 8px;border-radius:6px;}
     QLabel#mint { color: #00634e; background: #d9f4e9; }
     QLabel#amber { color: #88500d; background: #fff0cf; }
     QLabel#slate { color: #476068; background: #edf2f4; }

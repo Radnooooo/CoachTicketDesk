@@ -107,6 +107,41 @@ int main() {
         planner.removeRoute("TEMP");planner.removeStation("New");
         require(planner.data().shifts.size()==seed.shifts.size()+5 && planner.data().stations==seed.stations,
                 "TC-03: remove unreferenced records");
+        State both=seed;
+        both.routes.push_back({"BACK",{{"C",0,0,0},{"A",80,80,1700}}});
+        both.shifts.push_back({5,"BACK1","BACK",now+300,3});
+        both.shifts.push_back({6,"BACK2","BACK",now+320,3});
+        both.shifts.push_back({7,"EARLY","BACK",now+100,3});
+        Desk pair(both,[&](const State&){require(!fail,"No save");},{Role::Manager,"operator"});
+        const Trip back{{5,0,1,{}}};
+        const auto beforePair=snapshot(pair.data());
+        denied([&]{pair.holdReturn(trip,trip,group,now);});
+        denied([&]{pair.holdReturn(trip,{{7,0,1,{}}},group,now);});
+        fail=true;denied([&]{pair.holdReturn(trip,back,group,now);});fail=false;
+        require(snapshot(pair.data())==beforePair,"No isolated half of a return");
+        auto a=pair.holdReturn(trip,back,group,now);
+        auto b=pair.view(a).partner;
+        pair.release(b,now+1);
+        require(!pair.view(a).occupied() && !pair.view(b).occupied(),"Release from either direction");
+        a=pair.holdReturn(trip,back,group,now+1);b=pair.view(a).partner;
+        pair.expire(now+6);
+        require(pair.view(a).status==Status::Voided && pair.view(b).status==Status::Voided,"Expire together");
+        a=pair.holdReturn(trip,back,group,now+7);b=pair.view(a).partner;
+        fail=true;denied([&]{pair.settle(b,Method::Cash,now+8);});fail=false;
+        require(pair.view(a).passes.empty() && pair.view(b).passes.empty(),"Failed pair settlement rolls back both");
+        pair.settle(b,Method::Cash,now+8);
+        require(pair.view(a).passes.size()==6 && pair.view(b).passes.size()==3,"All nine passes issued");
+        auto newBack=pair.rebook(b,{{6,0,1,{}}},now+9);
+        auto saved=parseSnapshot(snapshot(pair.data()));
+        require(saved.order(a).partner==newBack && saved.order(newBack).partner==a &&
+                saved.order(newBack).inbound && saved.order(b).partner==0,"Restore linked replacement");
+        pair.refund(newBack,now+10);
+        require(pair.view(a).status==Status::Confirmed && ledger(pair.data())==pair.data().total(pair.view(a)),
+                "Each direction remains usable independently");
+        pair.refund(a,now+11);
+        a=pair.holdReturn(trip,back,group,now+12);b=pair.view(a).partner;
+        pair.cancel(5,now+13);
+        require(!pair.view(a).occupied() && !pair.view(b).occupied(),"Cancelled return releases both holds");
         std::cout<<"PASS  TC-06..09 mixed fares, partial refund, standby, exchange, undo, rollback and ledger\n";
     }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
 }

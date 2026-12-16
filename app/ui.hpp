@@ -108,6 +108,12 @@ private:
     QHBoxLayout* shell_ = nullptr;
     Query query_;
     Trip trip_;
+    // The seat editor flattens both directions, splitting at this index on save.
+    int outwardLegs_=0;
+    bool returnSearch_=false;
+    QDate returnDay_;
+    void chooseReturn(Trip outbound);
+    QWidget* steps(int current);
     bool standby_ = false;
     QString passenger_;
     std::vector<Rider> editing_;

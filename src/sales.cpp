@@ -142,20 +142,23 @@ Method Desk::channel(Method method) const {
 void Desk::settle(int id,Method method,Minute now) {
     const auto& current=view(id);
     require(current.status==Status::Pending && current.created<=now && current.holdUntil>now,"Hold expired or already processed.");
-    checkTrip(state_,current.trip,now,current.party);
     State next=state_;
-    for(auto& o:next.orders)if(o.id==id) {
+    for(auto& o:next.orders)if(o.id==id || o.id==current.partner) {
+        require(o.status==Status::Pending && o.holdUntil>now,"Hold expired or already processed.");
+        checkTrip(state_,o.trip,now,o.party);
+        require(fitsPartner(state_,o,o.trip),"Return times no longer fit.");
         o.status=Status::Confirmed;o.holdUntil=0;issuePasses(o);
-        next.log.push_back({now,session_.user,Activity::Sale,id,0,next.total(o),channel(method)});
+        next.log.push_back({now,session_.user,Activity::Sale,o.id,0,next.total(o),channel(method)});
     }
     commit(std::move(next));
 }
 void Desk::release(int id,Minute now) {
-    require(view(id).status==Status::Pending,"Only a pending booking can be released.");
+    const auto& current=view(id);
+    require(current.status==Status::Pending,"Only a pending booking can be released.");
     State next=state_;
-    for(auto& o:next.orders)if(o.id==id) {
+    for(auto& o:next.orders)if(o.id==id || o.id==current.partner) {
         o.status=Status::Voided;o.holdUntil=0;
-        next.log.push_back({now,session_.user,Activity::Release,id});
+        next.log.push_back({now,session_.user,Activity::Release,o.id});
     }
     promote(next,now);commit(std::move(next));
 }

@@ -89,6 +89,7 @@ void Window::navigate(Page page) {
 }
 void Window::newSale() {
     passenger_.clear();trip_.clear();dirty_=false;
+    outwardLegs_=0;returnSearch_=false;returnDay_=QDate();
     query_.party=1;
     query_.earliest=at(dateOf(now_()));
     query_.until=query_.earliest+day;
@@ -204,6 +205,17 @@ void Window::showPage(Page page, const QString& message) {
     scroll_->setWidget(canvas);
     scroll_->verticalScrollBar()->setValue(restore);
     if(restore)QTimer::singleShot(0,canvas,[this,restore]{scroll_->verticalScrollBar()->setValue(restore);});
+}
+QWidget* Window::steps(int current) {
+    auto* host=new QWidget;
+    auto* line=row(host,0,5);
+    const QStringList labels{"Journey","Seats","Review","Tickets"};
+    for(int i=1;i<=4;++i) {
+        auto* step=tag((i<current?QString("✓"):QString::number(i))+"  "+labels[i-1],
+                       i==current?"currentStep":i<current?"mint":"slate");
+        line->addWidget(step);
+    }
+    return host;
 }
 void Window::header(const QString& title, const QString& subtitle) {
     auto* h = row();

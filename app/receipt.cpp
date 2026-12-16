@@ -36,13 +36,27 @@ void Window::showResult(int id,const QString& message) {
     showPage(where,message);
 }
 void Window::review() {
-    const auto o=desk_.view(selectedOrder_);
-    header("Review booking","Check the journey, traveller names and seats before issuing tickets.");
+    auto o=desk_.view(selectedOrder_);
+    if(o.inbound)o=desk_.view(o.partner);
+    auto allLegs=o.trip;
+    if(o.partner) {
+        const auto& back=desk_.view(o.partner);
+        allLegs.insert(allLegs.end(),back.trip.begin(),back.trip.end());
+    }
+    body_->addWidget(steps(3),0,Qt::AlignLeft);
+    header("Review booking",o.partner?"Both directions are held together. After issue you can change each direction separately.":
+                                        "Check journey, traveller names and seats before issuing tickets.");
     auto* columns=row(nullptr,0,14);
     auto* trip=panel();auto* left=column(trip,18,10);
-    left->addWidget(label("Journey","heading"));
+    left->addWidget(label(o.partner?"Outward":"Journey","heading"));
     left->addWidget(itinerary(o.trip,true));
-    left->addWidget(tag(ref(o.id),"slate"));left->addStretch();
+    left->addWidget(tag(ref(o.id),"slate"));
+    if(o.partner){
+        left->addWidget(label("Return","heading"));
+        left->addWidget(itinerary(desk_.view(o.partner).trip,true));
+        left->addWidget(tag(ref(o.partner),"slate"));
+    }
+    left->addStretch();
     columns->addWidget(trip,9,Qt::AlignTop);
     auto* sheet=panel();auto* v=column(sheet,18,12);
     auto* h=row();h->addWidget(label("Fare breakdown","heading"));h->addStretch();
@@ -52,19 +66,20 @@ void Window::review() {
         auto* line=row();auto* person=column(nullptr,0,3);
         auto* name=label(qs(rider.name),"strong");name->setWordWrap(true);person->addWidget(name);
         QStringList seats;
-        for(const auto& l:o.trip)seats<<qs(data().shift(l.shift).number)+" · "+QString::number(l.seats.at(i));
-        person->addWidget(label(fareTitle(rider.type)+"     "+seats.join("   /   "),"muted"));
-        line->addLayout(person,1);line->addWidget(label(money(data().groupFare(o.trip,{rider})),"strong"));
+        for(const auto& l:allLegs)seats<<qs(data().shift(l.shift).number)+" · "+QString::number(l.seats.at(i));
+        auto* seatInfo=label(fareTitle(rider.type)+"     "+seats.join("   /   "),"muted");
+        seatInfo->setWordWrap(true);person->addWidget(seatInfo);
+        line->addLayout(person,1);line->addWidget(label(money(data().groupFare(allLegs,{rider})),"strong"));
         v->addLayout(line);
     }
-    const auto amount=money(data().total(o));
+    const auto amount=money(data().groupFare(allLegs,o.riders));
     auto* line=row();line->addWidget(label("Total","heading"));line->addStretch();line->addWidget(label(amount,"price"));v->addLayout(line);
     auto* type=combo({"Simulated cash","Simulated card"});type->setObjectName("tender");
     if(user().staff())v->addWidget(field("Record as",type));
     else {type->setParent(sheet);type->hide();}
     auto* note=label("No money will be collected. This desk records a simulated transaction only.","muted");
     note->setWordWrap(true);v->addWidget(note);
-    auto* submit=button(o.party==1?"Issue ticket   ·   "+amount:"Issue tickets   ·   "+amount,"primary","issue");
+    auto* submit=button(o.party==1 && !o.partner?"Issue ticket   ·   "+amount:"Issue tickets   ·   "+amount,"primary","issue");
     submit->setMinimumHeight(44);v->addWidget(submit);
     auto* release=button("Release seats","secondary","release");
     auto* edit=button("Edit details","secondary","editDetails");
@@ -74,10 +89,13 @@ void Window::review() {
         try {
             // Release first. A standby promotion can consume seats from this hold.
             desk_.release(o.id,now_());
-            trip_=o.trip;editing_=o.riders;standby_=false;returnPage_=Page::Search;
+            trip_=allLegs;outwardLegs_=o.partner?int(o.trip.size()):0;
+            returnSearch_=o.partner!=0;
+            if(o.partner)returnDay_=dateOf(data().depart(trip_[outwardLegs_]));
+            editing_=o.riders;standby_=false;returnPage_=Page::Search;
             query_.party=o.party;
             query_.from=data().stops(trip_.front().shift).at(trip_.front().from).station;
-            query_.to=data().stops(trip_.back().shift).at(trip_.back().to).station;
+            query_.to=data().stops(o.trip.back().shift).at(o.trip.back().to).station;
             query_.earliest=at(dateOf(data().depart(trip_.front())));
             query_.until=query_.earliest+day;
             bool changed=false;
@@ -95,7 +113,7 @@ void Window::review() {
     connect(submit,&QPushButton::clicked,this,[=]{
         try{
             desk_.settle(o.id,type->currentIndex()?Method::Card:Method::Cash,now_());
-            showResult(o.id,ref(o.id)+" issued    ·    "+amount+" recorded in the simulation.");
+            showResult(o.id,ref(o.id)+(o.partner?" + "+ref(o.partner):"")+" issued    ·    "+amount+" recorded in the simulation.");
         }catch(const Error& e){notifyError(e);}
     });
     connect(release,&QPushButton::clicked,this,[=]{

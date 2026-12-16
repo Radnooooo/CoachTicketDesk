@@ -96,7 +96,7 @@ void Window::today() {
             const auto& stops=data().stops(leg.shift);
             const auto date=at(dateOf(data().depart(leg)));
             query_={stops.front().station,stops.back().station,date,date+day,1};
-            passenger_.clear();trip_={leg};standby_=!free;returnPage_=Page::Today;
+            passenger_.clear();outwardLegs_=0;trip_={leg};standby_=!free;returnPage_=Page::Today;
             showPage(Page::Seats);
         });
         if(i==29)break;

@@ -33,6 +33,13 @@ bool sameEndpoints(const State& s, const Trip& a, const Trip& b) {
     return origin(a)==origin(b) && terminal(a)==terminal(b);
 }
 
+bool fitsPartner(const State& s,const Order& order,const Trip& trip) {
+    if(!order.partner)return true;
+    const auto& partner=s.order(order.partner);
+    if(partner.status==Status::Refunded || partner.status==Status::Disrupted)return true;
+    return order.inbound?s.arrive(partner.trip.back())<s.depart(trip.front()):
+                         s.arrive(trip.back())<s.depart(partner.trip.front());
+}
 bool sameJourney(const Trip& a,const Trip& b) {
     return a.size()==b.size() && std::equal(a.begin(),a.end(),b.begin(),[](const Leg& x,const Leg& y){
         return x.shift==y.shift && x.from==y.from && x.to==y.to;
@@ -60,7 +67,7 @@ std::vector<Trip> alternatives(const State& s, int orderId, Minute now,Minute on
             start+(onDay?day:2*day),original.activeCount()};
     auto options=search(exchangeInventory(s,orderId),q,now).journeys;
     options.erase(std::remove_if(options.begin(),options.end(),[&](const Trip& t){
-        return sameJourney(original.trip,t);
+        return sameJourney(original.trip,t) || !fitsPartner(s,original,t);
     }),options.end());
     auto score = [&](const Trip& t) {
         return std::make_tuple(std::abs(s.depart(t.front())-target),s.arrive(t.back()),s.fare(t));

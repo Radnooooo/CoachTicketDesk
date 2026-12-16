@@ -37,6 +37,13 @@ QWidget* Window::bookingDetail(int id) {
     auto* info=label(dateText(start)+"    "+timeText(start)+" → "+timeText(data().arrive(o.trip.back()))+
                      "    ·    "+codes.join(" + "),"caption");
     info->setWordWrap(true);v->addWidget(info);
+    if(o.partner) {
+        const auto& other=desk_.view(o.partner);
+        auto* open=button((o.inbound?"Outward   ":"Return   ")+ref(other.id)+"    ·    "+
+                          dateText(data().depart(other.trip.front()))+"    ·    "+ticketState(data(),other,now_()),"link","linkedTrip");
+        connect(open,&QPushButton::clicked,this,[=]{showResult(o.partner,{});});
+        v->addWidget(open,0,Qt::AlignLeft);
+    }
     if(o.promoted)v->addWidget(tag("Promoted from standby","mint"));
     if(o.status==Status::Rebooked) {
         auto* go=button("Open replacement   "+ref(o.replacement),"secondary","openReplacement");
@@ -193,7 +200,8 @@ void Window::refundDialog(int id) {
         refresh();layout->addWidget(total);
         if(user().staff())layout->addWidget(field("Refund method",method));
         else {method->setParent(layout->parentWidget());method->hide();}
-        auto* warning=label("Selected passes will be void on all legs. The refund is simulated.","muted");
+        auto* warning=label(o.partner?"Only this direction will be refunded. The linked booking stays unchanged.":
+                             "Selected passes will be void on all legs. The refund is simulated.","muted");
         warning->setWordWrap(true);layout->addWidget(warning);
     },[&]{
         const auto ids=selected();

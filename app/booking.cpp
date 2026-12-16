@@ -11,11 +11,12 @@ void Window::checkout() {
     auto* top = row();
     top->addWidget(back);
     top->addStretch();
-    top->addWidget(tag(standby_?"Standby":"1   Journey     /     2   Travellers     /     3   Review","mint"));
+    top->addWidget(steps(2));
     top->addStretch();
     top->addWidget(label(dateText(data().depart(trip_.front())),"caption"));
     body_->addLayout(top);
-    header(standby_ ? "Join the waiting list" : "Choose your seats",endpoints(data(),trip_));
+    const Trip outward(trip_.begin(),outwardLegs_?trip_.begin()+outwardLegs_:trip_.end());
+    header(standby_ ? "Join the waiting list" : "Seats & travellers",endpoints(data(),outward)+(outwardLegs_?"   ·   Return":""));
     auto* h = row(nullptr,0,18);
     body_->addLayout(h);
     auto* left = panel();
@@ -24,8 +25,18 @@ void Window::checkout() {
     auto* right = panel();
     auto* summary = column(right,20,13);
     h->addWidget(right,1,Qt::AlignTop);
-    summary->addWidget(label("Journey details","heading"));
-    summary->addWidget(itinerary(trip_,false));
+    auto summaryRow=[&](const Trip& t,const QString& description){
+        auto* h=row();
+        h->addWidget(tag(description));
+        auto* caption=label(dateOf(data().depart(t.front())).toString("dd MMM")+"    "+
+            timeText(data().depart(t.front()))+" → "+timeText(data().arrive(t.back())),"strong");
+        h->addWidget(caption,1);
+        const auto changes=t.size()==1?QString("Direct"):"Via "+qs(data().stops(t.front().shift)[t.front().to].station);
+        auto* via=label(changes,"muted");via->setWordWrap(true);h->addWidget(via);
+        summary->addLayout(h);
+    };
+    summaryRow(outward,outwardLegs_?"Out":"Trip");
+    if(outwardLegs_)summaryRow(Trip(trip_.begin()+outwardLegs_,trip_.end()),"Back");
     std::vector<QLineEdit*> names;
     std::vector<QComboBox*> types;
     auto* inputs=new QWidget;
@@ -133,7 +144,10 @@ void Window::checkout() {
             seats->addLayout(grid);
             seats->setAlignment(grid,Qt::AlignHCenter);
             seats->addStretch();
-            tabs->addTab(seatArea,qs(service.number) + "   " + endpoints(data(),{leg}));
+            auto tab=qs(service.number);
+            if(outwardLegs_)tab=(i<outwardLegs_?"Out ":"Back ")+tab;
+            tabs->addTab(seatArea,tab);
+            tabs->setTabToolTip(i,endpoints(data(),{leg}));
             auto* selected = label("","caption");
             selected->setObjectName("seatSummary"+QString::number(i));
             selected->setWordWrap(true);
@@ -215,7 +229,9 @@ void Window::checkout() {
             if (!standby_)
                 for (const auto& l : trip_) require(int(l.seats.size())==query_.party,"Choose a seat for every passenger on each coach.");
             const int id=standby_ ? desk_.join(trip_.front(),query_.party,group.front().name,now_(),group) :
-                                  desk_.hold(trip_,group,now_());
+                outwardLegs_?desk_.holdReturn(Trip(trip_.begin(),trip_.begin()+outwardLegs_),
+                                              Trip(trip_.begin()+outwardLegs_,trip_.end()),group,now_()):
+                              desk_.hold(trip_,group,now_());
             dirty_=false;passenger_.clear();selectedOrder_=id;
             if(standby_)showResult(id,ref(id)+" added to the waiting list.");
             else showPage(Page::Review);

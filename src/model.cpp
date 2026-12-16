@@ -175,6 +175,26 @@ void State::validate() const {
                         "This passenger is already waiting for this journey.");
         }
     }
+    // Validate links only after checking both directions' stop and seat bounds.
+    for(const auto& o:orders) {
+        require(o.partner || !o.inbound,"Unpaired return direction.");
+        if(!o.partner)continue;
+        const auto& back=order(o.partner);
+        require(back.partner==o.id && back.inbound!=o.inbound && o.owner==back.owner &&
+                (o.status==Status::Pending)==(back.status==Status::Pending) && o.holdUntil==back.holdUntil,
+                "Inconsistent linked booking.");
+        require(o.status==Status::Pending || o.status==Status::Confirmed || o.status==Status::Disrupted ||
+                o.status==Status::Refunded || o.status==Status::Voided,"Unexpected linked ticket state.");
+        const auto& a=o.trip.front();const auto& b=back.trip.back();
+        require(stops(a.shift)[a.from].station==stops(b.shift)[b.to].station,
+                "A return trip must reverse the stations.");
+        if(o.status==Status::Pending) {
+            require(o.party==back.party && o.created==back.created && fitsPartner(*this,o,o.trip),
+                    "Return seats must be held together and in travel order.");
+            for(int i=0;i<o.party;++i)require(o.riders[i].name==back.riders[i].name && o.riders[i].type==back.riders[i].type,
+                  "Return passengers must match.");
+        }
+    }
     validateSales(*this);
 }
 } // namespace coach

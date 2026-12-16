@@ -86,6 +86,8 @@ struct Order {
     std::vector<Rider> riders{};
     std::vector<Pass> passes{}; // leg-major, then passenger
     Minute holdUntil = 0;
+    int partner=0; // reciprocal reference to the other direction of a return booking
+    bool inbound=false;
     bool occupied() const {return status==Status::Confirmed || status==Status::Pending;}
     bool scanned() const;
     bool boarded(int rider) const;
@@ -129,6 +131,7 @@ struct Impact {
     int bookings = 0, travellers = 0, groups = 0, waiting = 0, held = 0;
 };
 Impact impact(const State&, int shiftId, Minute now);
+bool fitsPartner(const State&,const Order&,const Trip&);
 bool sameJourney(const Trip&,const Trip&);
 bool exchangeable(const State&,const Order&,Minute now);
 State exchangeInventory(const State&,int orderId);
@@ -172,6 +175,7 @@ public:
     int join(Leg leg, int party, const std::string& name, Minute now,std::vector<Rider> people={});
     // Held seats count against availability. No pass is issued until settlement.
     int hold(Trip trip,std::vector<Rider> people,Minute now);
+    int holdReturn(Trip outbound,Trip inbound,std::vector<Rider> people,Minute now);
     void settle(int id,Method method,Minute now);
     void release(int id,Minute now);
     bool expire(Minute now);

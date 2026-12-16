@@ -366,6 +366,27 @@ int main(int argc,char** argv) {
         click(&personal,"replan");
         require(dialogOk && mixed.view(sale.id).status==Status::Rebooked &&
                 mixed.data().orders.back().party==2,"Passenger reschedules active group");
+        Desk both(sample(today),[](const State&){},{Role::Passenger,"rider.two"});
+        Window round(both,[=]{return now;});round.show();settle();
+        click(&round,"day1");
+        get<QComboBox>(&round,"journeyType")->setCurrentIndex(1);
+        get<QDateEdit>(&round,"returnDate")->setDate(today.addDays(2));click(&round,"search");
+        acceptDialog([&](QWidget* d){
+            require(get<QTableWidget>(d,"returnOptions")->rowCount()>=1,"Return journeys");
+            if(argc>1)d->grab().save(dir.filePath("return-options.png"));
+        });
+        click(&round,"choose");
+        require(dialogOk,"Select return from list");
+        get<QLineEdit>(&round,"passenger")->setText("Jordan");click(&round,"confirmBooking");
+        if(argc>1)round.grab().save(dir.filePath("return-review.png"));
+        click(&round,"editDetails");
+        require(get<QLineEdit>(&round,"passenger")->text()=="Jordan" && get<QTabWidget>(&round,"coaches")->count()==2,
+                "Retain both directions on edit");
+        click(&round,"confirmBooking");click(&round,"issue");
+        const auto last=both.data().orders.back();
+        require(last.inbound && last.partner && both.view(last.partner).status==Status::Confirmed,"Issue both tickets");
+        click(&round,"linkedTrip");
+        require(get<QPushButton>(&round,"linkedTrip")->text().contains("Outward"),"Navigate between both orders");
         // TC-12: preview and commit through the real settings dialog.
         QTemporaryDir local;require(local.isValid(),"Isolated live profile");
         Storage storage(local.filePath("desk"));
